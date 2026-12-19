@@ -53,7 +53,7 @@ Si tradano al massimo 10 coppie, in ordine di p-value, senza usare due volte lo 
 
 ```
 src/statarb/
-  config.py         universo (11 settori, ~65 titoli) e parametri
+  config.py         universo (11 settori, 64 titoli) e parametri
   data.py           download (Yahoo Finance), pulizia, formato wide <-> long (Delta)
   cointegration.py  Engle-Granger, Johansen, Benjamini-Hochberg, screening
   ou.py             stima Ornstein-Uhlenbeck e half-life
