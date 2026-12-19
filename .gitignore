@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+*.egg-info/
+
+# Dati scaricati: si rigenerano con scripts/download_data.py
+data/*.parquet
+backtest_report.txt
+
+# Segreti (token Databricks ecc.)
+.env
+.databrickscfg
+
+# Databricks Asset Bundles: stato locale del deploy
+.databricks/

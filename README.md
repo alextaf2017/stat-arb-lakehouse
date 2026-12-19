@@ -1,0 +1,94 @@
+# Stat-Arb Lakehouse
+
+Statistical arbitrage (pairs trading) su grandi titoli europei: selezione delle coppie con
+test di **cointegrazione** e correzione per **test multipli**, spread modellato come
+processo di **Ornstein-Uhlenbeck**, hedge ratio dinamico con **filtro di Kalman** e
+backtest **long/short** walk-forward con costi di transazione e di prestito titoli.
+
+L'obiettivo è portare la pipeline su un **lakehouse Databricks** (Delta Lake, Unity
+Catalog, MLflow, Jobs), con lo screening delle coppie distribuito con Spark.
+
+> Progetto di studio e portfolio. Non è una raccomandazione di investimento.
+
+| Milestone | Contenuto | Stato |
+|---|---|---|
+| 1 | Libreria core: cointegrazione, OU, Kalman, segnali, backtest long/short, test | ✅ completata |
+| 2 | Lakehouse su Databricks Free: Volume, tabelle Delta bronze/silver/gold | ⏳ prossima |
+| 3 | Screening distribuito delle coppie con Spark + tracking MLflow | pianificata |
+| 4 | Validazione: walk-forward, Deflated Sharpe Ratio, bootstrap | pianificata |
+| 5 | Job giornaliero (paper trading) + dashboard | pianificata |
+| 6 | Analisi dei risultati e conclusioni | pianificata |
+
+## Metodo
+
+### 1. Selezione delle coppie (periodo di formazione, 252 giorni)
+
+Per ogni coppia di titoli **dello stesso settore** (banche con banche, utility con utility…):
+
+1. regressione OLS sui log-prezzi `log y = α + β log x + spread`;
+2. **Engle-Granger**: test ADF sui residui, con p-value di MacKinnon;
+3. **Benjamini-Hochberg** sui p-value di *tutte* le coppie testate (FDR 5%). Con centinaia
+   di test al 5%, decine di coppie risulterebbero "cointegrate" per puro caso;
+4. conferma con il test di traccia di **Johansen**;
+5. **half-life** dello spread tra 2 e 60 giorni (fit OU / AR(1)).
+
+Si tradano al massimo 10 coppie, in ordine di p-value, senza usare due volte lo stesso titolo.
+
+### 2. Trading (126 giorni successivi), poi si riseleziona
+
+- **Hedge ratio**: statico (OLS della formazione) oppure **Kalman**, che aggiorna β ogni giorno.
+  Il filtro tiene fisso α: se α potesse variare, il filtro "inseguirebbe" lo spread, che è
+  persistente, e cancellerebbe il segnale di mean reversion (dettagli in `kalman.py`).
+- **Segnale**: z-score dello spread. Si entra a |z| ≥ 2, si esce a |z| ≤ 0,5 o al cambio di
+  segno, stop loss a |z| ≥ 4 (con cooldown). Tutto si chiude a fine periodo.
+- **Pesi**: long y / short β·x, esposizione lorda 1 per coppia, 1/10 del capitale per coppia.
+
+### 3. Backtest
+
+- decisione alla chiusura di *t*, esecuzione alla chiusura di *t+1* (nessun look-ahead,
+  verificato da test che alterano i prezzi futuri e controllano che i pesi passati non cambino);
+- costi di transazione di 5 bps per lato e costo del prestito titoli di 50 bps annui sulla gamba short.
+
+## Struttura
+
+```
+src/statarb/
+  config.py         universo (11 settori, ~65 titoli) e parametri
+  data.py           download (Yahoo Finance), pulizia, formato wide <-> long (Delta)
+  cointegration.py  Engle-Granger, Johansen, Benjamini-Hochberg, screening
+  ou.py             stima Ornstein-Uhlenbeck e half-life
+  kalman.py         hedge ratio dinamico
+  signals.py        z-score -> posizioni -> pesi
+  backtest.py       motore long/short con costi
+  pipeline.py       walk-forward formazione/trading
+  metrics.py        CAGR, Sharpe, Sortino, drawdown, turnover…
+  synthetic.py      dati sintetici con proprietà note (test e demo)
+scripts/            download_data.py, run_backtest.py
+tests/              32 test, tutti su dati sintetici
+```
+
+## Uso
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[data,dev]"
+
+python scripts/run_backtest.py --synthetic   # demo senza internet
+python scripts/download_data.py              # prezzi reali in data/prices.parquet
+python scripts/run_backtest.py               # backtest: hedge statico vs Kalman
+pytest
+```
+
+Il workflow **Backtest su dati reali** (scheda *Actions* → *Run workflow*) scarica i prezzi
+ed esegue il backtest su GitHub; prezzi e report si scaricano come artifact.
+
+## Limiti noti
+
+- **Survivorship bias**: l'universo contiene titoli quotati oggi. Le banche e le aziende
+  fallite o delistate nel periodo non ci sono, e questo rende il backtest ottimista.
+- **Dati Yahoo Finance**: gratuiti ma non di qualità istituzionale (aggiustamenti, buchi).
+- **Esecuzione alla chiusura**, senza impatto di mercato. Il prestito titoli è a costo
+  fisso, quando nella realtà alcuni titoli sono difficili o costosi da prendere a prestito.
+- **Scelte dei parametri** (soglie, finestre): ogni combinazione provata aumenta il rischio
+  di overfitting. Per questo la milestone 4 le registra tutte e corregge lo Sharpe
+  (Deflated Sharpe Ratio).

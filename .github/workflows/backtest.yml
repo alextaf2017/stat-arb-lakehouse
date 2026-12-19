@@ -1,0 +1,39 @@
+name: Backtest su dati reali
+
+# Scarica i prezzi da Yahoo Finance ed esegue il backtest. Si lancia a mano dalla scheda
+# Actions ("Run workflow") e ogni lunedì. Prezzi e risultati restano come artifact del run.
+# Nella milestone 2 questo job caricherà anche i prezzi nel Volume di Databricks.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Installa il pacchetto
+        run: pip install -e ".[data]"
+
+      - name: Scarica i prezzi
+        run: python scripts/download_data.py --start 2010-01-01
+
+      - name: Backtest (hedge statico vs Kalman)
+        run: python scripts/run_backtest.py | tee backtest_report.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prices-and-report
+          path: |
+            data/prices.parquet
+            backtest_report.txt
+          retention-days: 30
