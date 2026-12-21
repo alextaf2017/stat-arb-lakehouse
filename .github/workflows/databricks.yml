@@ -66,6 +66,7 @@ jobs:
 
       - name: Carica i prezzi nel Volume
         run: |
+          databricks fs mkdir "dbfs:/Volumes/$CATALOG/$SCHEMA/raw/prices"
           for f in dist_data/*.parquet; do
             databricks fs cp "$f" "dbfs:/Volumes/$CATALOG/$SCHEMA/raw/prices/$(basename "$f")"
           done
