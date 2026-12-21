@@ -114,7 +114,7 @@ def run_strategy(
     weights = pd.DataFrame(0.0, index=dates, columns=prices.columns)
     periods: list[PeriodLog] = []
     screens: list[pd.DataFrame] = []
-    positions: dict[str, pd.Series] = {}
+    positions: dict[str, list[pd.Series]] = {}
     slot = 1.0 / params.max_pairs  # capitale per coppia
 
     for start in range(F, len(dates), T):
@@ -150,7 +150,7 @@ def run_strategy(
             w = pair_weights(pos, beta, y, x) * slot
             weights.loc[trading_idx, [y, x]] += w[[y, x]].to_numpy()
             key = f"{y}/{x}"
-            positions[key] = pd.concat([positions.get(key, pd.Series(dtype=float)), pos])
+            positions.setdefault(key, []).append(pos)
 
     bt = run_backtest(
         prices,
@@ -169,7 +169,9 @@ def run_strategy(
         costs=bt.costs.loc[first:],
     )
     pair_pos = (
-        pd.DataFrame(positions).reindex(dates[F:]).fillna(0.0) if positions else pd.DataFrame()
+        pd.DataFrame({k: pd.concat(v) for k, v in positions.items()}).reindex(dates[F:]).fillna(0.0)
+        if positions
+        else pd.DataFrame()
     )
     all_screens = pd.concat(screens, ignore_index=True) if screens else pd.DataFrame()
     return StrategyResult(
