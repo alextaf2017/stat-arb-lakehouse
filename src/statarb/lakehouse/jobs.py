@@ -6,6 +6,7 @@ Ogni task riceve --catalog e --schema; i nomi delle tabelle derivano da lì:
     silver:  bronze_prices  ->  silver_prices, silver_quarantine, silver_tickers
     gold:    silver_prices  ->  gold_strategy_*, gold_pair_*
     research: silver_prices ->  gold_pair_tests, gold_grid_results, gold_grid_returns (+ MLflow)
+    validation: gold_grid_returns -> gold_validation, gold_validation_configs, gold_validation_pbo
 
 In locale si può passare --catalog spark_catalog e --source-dir per usare uno Spark locale.
 """
@@ -25,6 +26,7 @@ from statarb.lakehouse import bronze as bronze_mod
 from statarb.lakehouse import gold as gold_mod
 from statarb.lakehouse import research as research_mod
 from statarb.lakehouse import silver as silver_mod
+from statarb.lakehouse import validate as validate_mod
 
 
 @dataclass(frozen=True)
@@ -101,10 +103,7 @@ def research(argv: list[str] | None = None) -> None:
     names, args = _parse(argv)
     warnings.filterwarnings("ignore", module="statsmodels")
     spark = get_spark()
-    experiment = None
-    if not args.no_mlflow:
-        user = spark.sql("SELECT current_user() AS u").first()["u"]  # type: ignore[index]
-        experiment = f"/Users/{user}/stat_arb_grid"
+    experiment = None if args.no_mlflow else _experiment(spark)
     info = research_mod.run_grid(
         spark,
         silver_table=names.table("silver_prices"),
@@ -113,3 +112,19 @@ def research(argv: list[str] | None = None) -> None:
         mlflow_experiment=experiment,
     )
     _log("research", {**info, "mlflow_experiment": experiment})
+
+
+def _experiment(spark: SparkSession) -> str:
+    user = spark.sql("SELECT current_user() AS u").first()["u"]  # type: ignore[index]
+    return f"/Users/{user}/stat_arb_grid"
+
+
+def validation(argv: list[str] | None = None) -> None:
+    names, args = _parse(argv)
+    spark = get_spark()
+    info = validate_mod.run_validation(
+        spark,
+        gold_prefix=names.table("gold"),
+        mlflow_experiment=None if args.no_mlflow else _experiment(spark),
+    )
+    _log("validation", info)

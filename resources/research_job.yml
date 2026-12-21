@@ -4,8 +4,8 @@ resources:
       name: stat_arb_research
       description: >
         Screening distribuito delle coppie (Spark) + griglia di configurazioni della strategia,
-        con una run MLflow per configurazione. Scrive gold_pair_tests, gold_grid_results,
-        gold_grid_returns.
+        con una run MLflow per configurazione, poi validazione (Deflated Sharpe, PBO, bootstrap).
+        Scrive gold_pair_tests, gold_grid_*, gold_validation*.
       max_concurrent_runs: 1
 
       parameters:
@@ -21,6 +21,15 @@ resources:
           python_wheel_task:
             package_name: statarb
             entry_point: statarb-research
+            parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
+
+        - task_key: validation
+          depends_on:
+            - task_key: grid
+          environment_key: research
+          python_wheel_task:
+            package_name: statarb
+            entry_point: statarb-validation
             parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
 
       environments:

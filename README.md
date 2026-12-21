@@ -15,8 +15,8 @@ Catalog, MLflow, Jobs), con lo screening delle coppie distribuito con Spark.
 | 1 | Libreria core: cointegrazione, OU, Kalman, segnali, backtest long/short, test | ✅ completata |
 | 2 | Lakehouse su Databricks Free: Volume, tabelle Delta bronze/silver/gold, Asset Bundle, deploy da GitHub Actions | ✅ completata |
 | 3 | Screening distribuito delle coppie con Spark + griglia di 144 configurazioni tracciata con MLflow | ✅ completata |
-| 4 | Validazione: walk-forward, Deflated Sharpe Ratio, bootstrap | ⏳ prossima |
-| 5 | Job giornaliero (paper trading) + dashboard | pianificata |
+| 4 | Validazione: Deflated Sharpe Ratio, Probability of Backtest Overfitting (CSCV), bootstrap a blocchi | ✅ completata |
+| 5 | Job giornaliero (paper trading) + dashboard | ⏳ prossima |
 | 6 | Analisi dei risultati e conclusioni | pianificata |
 
 ## Metodo
@@ -126,6 +126,35 @@ FROM workspace.stat_arb.gold_grid_results
 ORDER BY sharpe DESC;
 ```
 
+## Validazione: quanto è credibile il migliore? (milestone 4)
+
+Provare 144 configurazioni e tenere la migliore gonfia il risultato: anche se nessuna
+avesse un vantaggio reale, la migliore di 144 avrebbe uno Sharpe positivo per puro caso.
+Il task `validation` del job di ricerca (`statarb/validation.py`) misura questo effetto
+sui rendimenti giornalieri di tutte le configurazioni (`gold_grid_returns`):
+
+- **Probabilistic Sharpe Ratio (PSR)**: probabilità che lo Sharpe vero sia > 0, tenendo
+  conto della lunghezza del campione, dell'asimmetria e delle code dei rendimenti.
+- **Deflated Sharpe Ratio (DSR)**: come il PSR, ma la soglia da battere è lo Sharpe
+  massimo *atteso* tra N tentativi senza alcun vantaggio. N è calcolato sia come 144 sia
+  come numero "effettivo" di prove indipendenti, stimato dalla correlazione media tra le
+  configurazioni (molte sono quasi uguali tra loro).
+- **Probability of Backtest Overfitting (PBO)** con *Combinatorially Symmetric
+  Cross-Validation*: il periodo viene diviso in 16 blocchi. In ciascuna delle 12.870 divisioni
+  metà/metà si sceglie la configurazione migliore in-sample e si guarda dove si piazza
+  out-of-sample. Il PBO è la quota di casi in cui finisce sotto la mediana.
+- **Bootstrap a blocchi circolari** (blocchi da 20 giorni): intervallo di confidenza dello
+  Sharpe della migliore, rispettando l'autocorrelazione dei rendimenti.
+
+Le funzioni sono testate su casi con risposta nota: sul puro rumore il DSR non scatta e il
+PBO è intorno al 50%; con un vantaggio vero il DSR supera 0,95 e il PBO va verso zero.
+
+```sql
+SELECT metric, round(value, 3) AS value, text
+FROM workspace.stat_arb.gold_validation
+ORDER BY metric;
+```
+
 ## Struttura
 
 ```
@@ -140,11 +169,12 @@ src/statarb/
   pipeline.py       walk-forward formazione/trading
   metrics.py        CAGR, Sharpe, Sortino, drawdown, turnover…
   synthetic.py      dati sintetici con proprietà note (test e demo)
-  lakehouse/        bronze.py, silver.py, gold.py, screening.py, research.py, jobs.py
+  validation.py     PSR, Deflated Sharpe, PBO (CSCV), bootstrap a blocchi
+  lakehouse/        bronze.py, silver.py, gold.py, screening.py, research.py, validate.py, jobs.py
 databricks.yml      Asset Bundle (target dev e prod)
 resources/          schema, volume, job ETL e job di ricerca (serverless)
 scripts/            download_data.py, export_long.py, run_backtest.py
-tests/              39 test su dati sintetici, inclusa la pipeline su uno Spark locale
+tests/              49 test su dati sintetici, inclusa la pipeline su uno Spark locale
 ```
 
 ## Uso

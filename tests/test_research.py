@@ -128,3 +128,17 @@ def test_run_grid(spark, universe):
     dist = returns[returns["config_id"] == cid].sort_values("date")["returns"].to_numpy()
     np.testing.assert_allclose(dist, local.to_numpy(), rtol=1e-9, atol=1e-12)
     assert len(tests) == len(screens)
+
+
+def test_validation_on_grid(spark):
+    """Dopo test_run_grid: la validazione legge la griglia e scrive le sue tabelle."""
+    from statarb.lakehouse.validate import run_validation
+
+    info = run_validation(spark, "spark_catalog.lab.gold")
+    assert info["n_configs"] >= 2
+    assert 0 <= info["pbo"] <= 1 and 0 <= info["dsr_N"] <= 1
+    v = spark.table("spark_catalog.lab.gold_validation").toPandas()
+    assert {"dsr_N", "pbo", "boot_ci_low"} <= set(v["metric"])
+    assert v.loc[v["metric"] == "best_config", "text"].iloc[0] == info["best_config"]
+    pbo = spark.table("spark_catalog.lab.gold_validation_pbo").toPandas()
+    assert len(pbo) == 12870  # C(16, 8)
