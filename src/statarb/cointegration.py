@@ -115,23 +115,18 @@ def candidate_pairs(
     return pairs
 
 
-def screen_pairs(
+TEST_COLUMNS = list(PairTest.__dataclass_fields__)
+
+
+def test_all_pairs(
     prices: pd.DataFrame,
     sectors: dict[str, str] | None = None,
-    fdr_alpha: float = 0.05,
-    min_half_life: float = 2.0,
-    max_half_life: float = 60.0,
     min_obs: int = 200,
 ) -> pd.DataFrame:
-    """Testa tutte le coppie candidate su `prices` (wide, prezzi) e le ordina.
+    """Esegue `test_pair` su tutte le coppie candidate di `prices` (wide, prezzi).
 
-    Una coppia è selezionata se:
-      * supera Engle-Granger dopo la correzione Benjamini-Hochberg su TUTTE le coppie testate;
-      * conferma con Johansen (traccia > valore critico 95%);
-      * ha half-life in [min_half_life, max_half_life] e beta > 0.
-
-    Restituisce un DataFrame con una riga per coppia testata e la colonna `selected`,
-    ordinato per p-value crescente.
+    È la parte costosa dello screening e non dipende da nessuna soglia: per questo si può
+    calcolare una volta (anche in parallelo con Spark) e riusare per molte configurazioni.
     """
     log_p: pd.DataFrame = np.log(prices)  # type: ignore[assignment]
     rows = []
@@ -140,20 +135,57 @@ def screen_pairs(
         if len(pair) < min_obs:
             continue
         rows.append(test_pair(y, x, pair[y].to_numpy(), pair[x].to_numpy()).as_dict())
+    return pd.DataFrame(rows, columns=TEST_COLUMNS)
 
-    cols = list(PairTest.__dataclass_fields__) + ["fdr_reject", "selected"]
-    if not rows:
-        return pd.DataFrame(columns=cols)
 
-    res = pd.DataFrame(rows)
-    res["fdr_reject"] = benjamini_hochberg(res["eg_pvalue"].to_numpy(), fdr_alpha)
-    res["selected"] = (
-        res["fdr_reject"]
-        & (res["johansen_trace"] > res["johansen_crit95"])
-        & res["half_life"].between(min_half_life, max_half_life)
-        & (res["beta"] > 0)
+def apply_selection(
+    tests: pd.DataFrame,
+    fdr_alpha: float | None = 0.05,
+    require_johansen: bool = True,
+    min_half_life: float = 2.0,
+    max_half_life: float = 60.0,
+    alpha: float = 0.05,
+) -> pd.DataFrame:
+    """Aggiunge le colonne `fdr_reject` e `selected` ai risultati di `test_all_pairs`.
+
+    Una coppia è selezionata se:
+      * supera Engle-Granger: con `fdr_alpha` dopo la correzione Benjamini-Hochberg su TUTTE
+        le coppie di `tests`; con `fdr_alpha=None` senza correzione, a p < `alpha`;
+      * (se `require_johansen`) conferma con Johansen (traccia > valore critico 95%);
+      * ha half-life in [min_half_life, max_half_life] e beta > 0.
+
+    Ordina per p-value crescente.
+    """
+    res = tests.copy()
+    if res.empty:
+        return res.assign(fdr_reject=pd.Series(dtype=bool), selected=pd.Series(dtype=bool))
+    p = res["eg_pvalue"].to_numpy(dtype=float)
+    res["fdr_reject"] = benjamini_hochberg(p, fdr_alpha) if fdr_alpha is not None else p < alpha
+    ok = res["fdr_reject"] & res["half_life"].between(min_half_life, max_half_life)
+    ok &= res["beta"] > 0
+    if require_johansen:
+        ok &= res["johansen_trace"] > res["johansen_crit95"]
+    res["selected"] = ok.astype(bool)
+    return res.sort_values(["eg_pvalue", "y", "x"]).reset_index(drop=True)
+
+
+def screen_pairs(
+    prices: pd.DataFrame,
+    sectors: dict[str, str] | None = None,
+    fdr_alpha: float | None = 0.05,
+    min_half_life: float = 2.0,
+    max_half_life: float = 60.0,
+    min_obs: int = 200,
+    require_johansen: bool = True,
+) -> pd.DataFrame:
+    """`test_all_pairs` + `apply_selection` in un colpo solo."""
+    return apply_selection(
+        test_all_pairs(prices, sectors, min_obs),
+        fdr_alpha=fdr_alpha,
+        require_johansen=require_johansen,
+        min_half_life=min_half_life,
+        max_half_life=max_half_life,
     )
-    return res.sort_values("eg_pvalue").reset_index(drop=True)[cols]
 
 
 def select_pairs(screen: pd.DataFrame, max_pairs: int) -> list[tuple[str, str]]:

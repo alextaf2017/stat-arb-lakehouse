@@ -3,7 +3,8 @@ name: Databricks (deploy + ETL)
 # 1. scarica i prezzi da Yahoo Finance (qui c'è internet, su Databricks Free no);
 # 2. deploya l'Asset Bundle (schema, volume, job, wheel);
 # 3. carica il file dei prezzi nel Volume;
-# 4. lancia il job bronze -> silver -> gold e aspetta che finisca.
+# 4. lancia il job bronze -> silver -> gold e aspetta che finisca;
+# 5. lancia il job di ricerca (griglia di configurazioni, tracciata con MLflow).
 #
 # Richiede i secret DATABRICKS_HOST e DATABRICKS_TOKEN (Settings -> Secrets -> Actions).
 
@@ -33,7 +34,7 @@ env:
 jobs:
   deploy-and-run:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -74,3 +75,6 @@ jobs:
 
       - name: Esegui il job ETL
         run: databricks bundle run -t prod stat_arb_etl
+
+      - name: Esegui la griglia di ricerca (screening distribuito + MLflow)
+        run: databricks bundle run -t prod stat_arb_research

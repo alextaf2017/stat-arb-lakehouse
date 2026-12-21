@@ -11,6 +11,7 @@ limite noto, discusso nel README.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 SECTORS: dict[str, list[str]] = {
     "banche": [
@@ -59,10 +60,16 @@ class StrategyParams:
 
     formation_days: int = 252  # finestra su cui si selezionano le coppie
     trading_days: int = 126  # finestra in cui si tradano, poi si riseleziona
-    fdr_alpha: float = 0.05  # soglia Benjamini-Hochberg sui p-value di cointegrazione
+    # Soglia Benjamini-Hochberg sui p-value di cointegrazione; None = nessuna correzione
+    # per test multipli (p < 0.05 su ogni coppia, utile come termine di confronto).
+    fdr_alpha: float | None = 0.05
+    require_johansen: bool = True  # conferma con il test di Johansen
     min_half_life: float = 2.0  # giorni: sotto è quasi sempre rumore/microstruttura
     max_half_life: float = 60.0  # giorni: sopra il ritorno alla media è troppo lento
     max_pairs: int = 10  # coppie tradate contemporaneamente
+    # Capitale per coppia: "slots" = 1/max_pairs (fisso, il resto resta liquido);
+    # "selected" = 1/(coppie selezionate nel periodo), tutto il capitale sulle coppie.
+    capital: Literal["slots", "selected"] = "slots"
     entry_z: float = 2.0
     exit_z: float = 0.5
     stop_z: float = 4.0

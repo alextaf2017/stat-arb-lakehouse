@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 
 import pandas as pd
 from pyspark.sql import SparkSession
-from pyspark.sql import functions as F
 
 from statarb.config import StrategyParams
 from statarb.data import clean_prices, from_long
@@ -133,7 +132,10 @@ def write_pandas(spark: SparkSession, pdf: pd.DataFrame, table: str) -> None:
     types = pd.api.types
     for col in pdf.columns:
         s = pdf[col]
-        if col in DATE_COLUMNS or types.is_datetime64_any_dtype(s):
+        if col in DATE_COLUMNS:
+            # datetime.date -> DateType direttamente, senza passare da timestamp e fusi orari
+            pdf[col] = pd.to_datetime(s).dt.date
+        elif types.is_datetime64_any_dtype(s):
             pdf[col] = pd.to_datetime(s).astype("datetime64[ns]")
         elif types.is_bool_dtype(s):
             pdf[col] = s.astype(bool)
@@ -144,6 +146,4 @@ def write_pandas(spark: SparkSession, pdf: pd.DataFrame, table: str) -> None:
         else:  # stringhe (anche lo StringDtype di pandas 3) e oggetti
             pdf[col] = s.astype(object).where(s.notna(), None)
     df = spark.createDataFrame(pdf)
-    for col in DATE_COLUMNS & set(pdf.columns):
-        df = df.withColumn(col, F.to_date(col))
     df.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(table)

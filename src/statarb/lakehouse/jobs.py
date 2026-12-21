@@ -4,7 +4,8 @@ Ogni task riceve --catalog e --schema; i nomi delle tabelle derivano da lì:
 
     bronze:  /Volumes/<catalog>/<schema>/raw/prices/  ->  <catalog>.<schema>.bronze_prices
     silver:  bronze_prices  ->  silver_prices, silver_quarantine, silver_tickers
-    gold:    silver_prices  ->  gold_*
+    gold:    silver_prices  ->  gold_strategy_*, gold_pair_*
+    research: silver_prices ->  gold_pair_tests, gold_grid_results, gold_grid_returns (+ MLflow)
 
 In locale si può passare --catalog spark_catalog e --source-dir per usare uno Spark locale.
 """
@@ -22,6 +23,7 @@ from pyspark.sql import SparkSession
 from statarb.config import sector_of
 from statarb.lakehouse import bronze as bronze_mod
 from statarb.lakehouse import gold as gold_mod
+from statarb.lakehouse import research as research_mod
 from statarb.lakehouse import silver as silver_mod
 
 
@@ -54,6 +56,7 @@ def _parse(argv: list[str] | None) -> tuple[Names, argparse.Namespace]:
     ap.add_argument("--schema", required=True)
     ap.add_argument("--volume", default="raw")
     ap.add_argument("--source-dir", default=None, help="sovrascrive il percorso del Volume")
+    ap.add_argument("--no-mlflow", action="store_true", help="non registra le run su MLflow")
     args = ap.parse_args(argv)
     return Names(args.catalog, args.schema, args.volume), args
 
@@ -92,3 +95,21 @@ def gold(argv: list[str] | None = None) -> None:
         sectors=sector_of(),
     )
     _log("gold", info)
+
+
+def research(argv: list[str] | None = None) -> None:
+    names, args = _parse(argv)
+    warnings.filterwarnings("ignore", module="statsmodels")
+    spark = get_spark()
+    experiment = None
+    if not args.no_mlflow:
+        user = spark.sql("SELECT current_user() AS u").first()["u"]  # type: ignore[index]
+        experiment = f"/Users/{user}/stat_arb_grid"
+    info = research_mod.run_grid(
+        spark,
+        silver_table=names.table("silver_prices"),
+        gold_prefix=names.table("gold"),
+        sectors=sector_of(),
+        mlflow_experiment=experiment,
+    )
+    _log("research", {**info, "mlflow_experiment": experiment})

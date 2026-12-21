@@ -1,0 +1,32 @@
+resources:
+  jobs:
+    stat_arb_research:
+      name: stat_arb_research
+      description: >
+        Screening distribuito delle coppie (Spark) + griglia di configurazioni della strategia,
+        con una run MLflow per configurazione. Scrive gold_pair_tests, gold_grid_results,
+        gold_grid_returns.
+      max_concurrent_runs: 1
+
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.stat_arb.name}
+
+      tasks:
+        - task_key: grid
+          environment_key: research
+          timeout_seconds: 5400
+          python_wheel_task:
+            package_name: statarb
+            entry_point: statarb-research
+            parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
+
+      environments:
+        - environment_key: research
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
+              - mlflow-skinny>=2.16

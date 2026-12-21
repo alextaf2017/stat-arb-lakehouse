@@ -34,6 +34,7 @@ dev = [
 statarb-bronze = "statarb.lakehouse.jobs:bronze"
 statarb-silver = "statarb.lakehouse.jobs:silver"
 statarb-gold = "statarb.lakehouse.jobs:gold"
+statarb-research = "statarb.lakehouse.jobs:research"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/statarb"]

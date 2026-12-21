@@ -21,7 +21,13 @@ import numpy as np
 import pandas as pd
 
 from statarb.backtest import BacktestResult, run_backtest
-from statarb.cointegration import ols_hedge_ratio, screen_pairs, select_pairs
+from statarb.cointegration import (
+    TEST_COLUMNS,
+    apply_selection,
+    ols_hedge_ratio,
+    select_pairs,
+    test_all_pairs,
+)
 from statarb.config import StrategyParams
 from statarb.kalman import kalman_hedge
 from statarb.signals import pair_weights, zscore_positions
@@ -96,61 +102,117 @@ def _pair_signal(
     return pos, beta.ffill().fillna(beta0)
 
 
-def run_strategy(
+@dataclass(frozen=True)
+class Window:
+    formation_idx: pd.DatetimeIndex
+    trading_idx: pd.DatetimeIndex
+
+    @property
+    def trading_start(self) -> pd.Timestamp:
+        return pd.Timestamp(self.trading_idx[0])
+
+
+def walk_forward_windows(
+    dates: pd.DatetimeIndex, formation_days: int, trading_days: int
+) -> list[Window]:
+    """Finestre formazione/trading consecutive sul calendario `dates`."""
+    F, T = formation_days, trading_days
+    if len(dates) <= F:
+        raise ValueError(f"servono più di {F} giorni di prezzi")
+    return [
+        Window(dates[start - F : start], dates[start : start + T])
+        for start in range(F, len(dates), T)
+    ]
+
+
+def formation_prices(prices: pd.DataFrame, window: Window) -> pd.DataFrame:
+    """Prezzi della formazione, solo titoli con storia completa (niente riempimenti)."""
+    form = prices.loc[window.formation_idx]
+    return form.loc[:, form.notna().all()]
+
+
+def screen_all_windows(
     prices: pd.DataFrame,
+    sectors: dict[str, str] | None,
+    formation_days: int,
+    trading_days: int,
+) -> pd.DataFrame:
+    """Test di cointegrazione per ogni finestra di formazione (versione pandas, sequenziale).
+
+    Restituisce una riga per (trading_start, coppia). Su Databricks la stessa tabella è
+    prodotta in parallelo da `statarb.lakehouse.screening`.
+    """
+    prices = prices.sort_index()
+    windows = walk_forward_windows(pd.DatetimeIndex(prices.index), formation_days, trading_days)
+    out = []
+    for w in windows:
+        tests = test_all_pairs(
+            formation_prices(prices, w), sectors, min_obs=int(0.8 * formation_days)
+        )
+        out.append(tests.assign(trading_start=w.trading_start))
+    return pd.concat(out, ignore_index=True)
+
+
+def run_from_screens(
+    prices: pd.DataFrame,
+    screens: pd.DataFrame,
     params: StrategyParams | None = None,
-    sectors: dict[str, str] | None = None,
     hedge: HedgeMethod = "kalman",
 ) -> StrategyResult:
-    """Esegue l'intero walk-forward e il backtest su `prices` (wide, prezzi aggiustati)."""
+    """Selezione + trading + backtest a partire da test già calcolati (`screen_all_windows`).
+
+    `screens` deve essere stato calcolato con gli stessi `formation_days`/`trading_days`
+    di `params`: le finestre sono ricostruite dal calendario dei prezzi.
+    """
     params = params or StrategyParams()
     prices = prices.sort_index()
     log_px: pd.DataFrame = np.log(prices)  # type: ignore[assignment]
     dates = pd.DatetimeIndex(prices.index)
-    F, T = params.formation_days, params.trading_days
-    if len(dates) <= F:
-        raise ValueError(f"servono più di {F} giorni di prezzi")
+    F = params.formation_days
+    windows = walk_forward_windows(dates, F, params.trading_days)
+    by_start = (
+        {
+            pd.Timestamp(k).normalize(): g.drop(columns="trading_start")  # type: ignore[arg-type]
+            for k, g in screens.groupby("trading_start")
+        }
+        if len(screens)
+        else {}
+    )
 
     weights = pd.DataFrame(0.0, index=dates, columns=prices.columns)
     periods: list[PeriodLog] = []
-    screens: list[pd.DataFrame] = []
+    selected_screens: list[pd.DataFrame] = []
     positions: dict[str, list[pd.Series]] = {}
-    slot = 1.0 / params.max_pairs  # capitale per coppia
 
-    for start in range(F, len(dates), T):
-        formation_idx = dates[start - F : start]
-        trading_idx = dates[start : start + T]
-        form_px = prices.loc[formation_idx]
-        # Solo titoli con storia completa in formazione (niente riempimenti artificiali).
-        form_px = form_px.loc[:, form_px.notna().all()]
-
-        screen = screen_pairs(
-            form_px,
-            sectors=sectors,
+    for w in windows:
+        tests = by_start.get(w.trading_start.normalize(), pd.DataFrame(columns=TEST_COLUMNS))
+        screen = apply_selection(
+            tests,
             fdr_alpha=params.fdr_alpha,
+            require_johansen=params.require_johansen,
             min_half_life=params.min_half_life,
             max_half_life=params.max_half_life,
-            min_obs=int(0.8 * F),
         )
         pairs = select_pairs(screen, params.max_pairs)
-        screens.append(screen.assign(trading_start=trading_idx[0]))
+        selected_screens.append(screen.assign(trading_start=w.trading_start))
         periods.append(
             PeriodLog(
-                formation_start=formation_idx[0],
-                trading_start=trading_idx[0],
-                trading_end=trading_idx[-1],
+                formation_start=pd.Timestamp(w.formation_idx[0]),
+                trading_start=w.trading_start,
+                trading_end=pd.Timestamp(w.trading_idx[-1]),
                 n_tested=len(screen),
                 n_selected=int(screen["selected"].sum()) if len(screen) else 0,
                 pairs=pairs,
             )
         )
-
+        if not pairs:
+            continue
+        slot = 1.0 / (params.max_pairs if params.capital == "slots" else len(pairs))
         for y, x in pairs:
-            pos, beta = _pair_signal(log_px, y, x, formation_idx, trading_idx, params, hedge)
-            w = pair_weights(pos, beta, y, x) * slot
-            weights.loc[trading_idx, [y, x]] += w[[y, x]].to_numpy()
-            key = f"{y}/{x}"
-            positions.setdefault(key, []).append(pos)
+            pos, beta = _pair_signal(log_px, y, x, w.formation_idx, w.trading_idx, params, hedge)
+            wts = pair_weights(pos, beta, y, x) * slot
+            weights.loc[w.trading_idx, [y, x]] += wts[[y, x]].to_numpy()
+            positions.setdefault(f"{y}/{x}", []).append(pos)
 
     bt = run_backtest(
         prices,
@@ -173,11 +235,22 @@ def run_strategy(
         if positions
         else pd.DataFrame()
     )
-    all_screens = pd.concat(screens, ignore_index=True) if screens else pd.DataFrame()
     return StrategyResult(
         backtest=bt,
         target_weights=weights,
         periods=periods,
-        screens=all_screens,
+        screens=pd.concat(selected_screens, ignore_index=True),
         pair_positions=pair_pos,
     )
+
+
+def run_strategy(
+    prices: pd.DataFrame,
+    params: StrategyParams | None = None,
+    sectors: dict[str, str] | None = None,
+    hedge: HedgeMethod = "kalman",
+) -> StrategyResult:
+    """Walk-forward completo: screening di tutte le finestre, poi selezione, trading, backtest."""
+    params = params or StrategyParams()
+    screens = screen_all_windows(prices, sectors, params.formation_days, params.trading_days)
+    return run_from_screens(prices, screens, params, hedge)

@@ -19,6 +19,8 @@ from statarb.synthetic import demo_universe  # noqa: E402
 
 pytestmark = pytest.mark.spark
 
+JAVA_OPTS = "-Dio.netty.tryReflectionSetAccessible=true --add-opens=java.base/java.nio=ALL-UNNAMED"
+
 
 @pytest.fixture(scope="module")
 def spark(tmp_path_factory):
@@ -34,6 +36,8 @@ def spark(tmp_path_factory):
         .config("spark.sql.shuffle.partitions", "4")
         .config("spark.sql.warehouse.dir", str(wh))
         .config("spark.sql.session.timeZone", "UTC")
+        # Arrow (pandas UDF) su Java 17+: servono questi flag con Spark 3.5.
+        .config("spark.driver.extraJavaOptions", JAVA_OPTS)
         .getOrCreate()
     )
     session.sql("CREATE DATABASE IF NOT EXISTS lake")

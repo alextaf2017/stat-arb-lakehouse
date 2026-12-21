@@ -14,8 +14,8 @@ Catalog, MLflow, Jobs), con lo screening delle coppie distribuito con Spark.
 |---|---|---|
 | 1 | Libreria core: cointegrazione, OU, Kalman, segnali, backtest long/short, test | ✅ completata |
 | 2 | Lakehouse su Databricks Free: Volume, tabelle Delta bronze/silver/gold, Asset Bundle, deploy da GitHub Actions | ✅ completata |
-| 3 | Screening distribuito delle coppie con Spark + tracking MLflow | ⏳ prossima |
-| 4 | Validazione: walk-forward, Deflated Sharpe Ratio, bootstrap | pianificata |
+| 3 | Screening distribuito delle coppie con Spark + griglia di 144 configurazioni tracciata con MLflow | ✅ completata |
+| 4 | Validazione: walk-forward, Deflated Sharpe Ratio, bootstrap | ⏳ prossima |
 | 5 | Job giornaliero (paper trading) + dashboard | pianificata |
 | 6 | Analisi dei risultati e conclusioni | pianificata |
 
@@ -87,6 +87,45 @@ FROM workspace.stat_arb.gold_strategy_summary
 ORDER BY metric, hedge;
 ```
 
+## Ricerca: screening distribuito e griglia (milestone 3)
+
+Il primo backtest su dati reali operava pochissimo: con formazione di un anno, correzione
+Benjamini-Hochberg e Johansen, solo 8 periodi su ~33 avevano almeno una coppia. Il job
+`stat_arb_research` esplora sistematicamente come cambiano i risultati allentando la
+selezione:
+
+| Parametro | Valori |
+|---|---|
+| Formazione | 252, 504 giorni |
+| FDR (Benjamini-Hochberg) | 5%, 20%, nessuna correzione (p < 0,05) |
+| Conferma Johansen | sì, no |
+| Soglia di entrata \|z\| | 1,5 · 2 · 2,5 |
+| Hedge | statico, Kalman |
+| Capitale | slot fissi (1/10 per coppia), diviso tra le coppie selezionate |
+
+Come funziona:
+
+1. **Screening distribuito**: i prezzi vengono uniti al calendario delle finestre e
+   raggruppati per (formazione, finestra, settore); ogni gruppo testa le sue coppie con
+   `applyInPandas`. Sono circa 33 + 30 finestre × 11 settori; i risultati sono identici
+   alla versione pandas sequenziale, e c'è un test che lo verifica. Lo screening non
+   dipende dalle soglie, quindi si calcola una volta per tutte le 144 configurazioni.
+2. **Backtest distribuiti**: un gruppo Spark per configurazione.
+3. **MLflow**: una run "grid" con 144 run figlie (parametri e metriche) nell'esperimento
+   `/Users/<utente>/stat_arb_grid`.
+4. **Tabelle**: `gold_pair_tests` (tutti i test), `gold_grid_results` (una riga per
+   configurazione), `gold_grid_returns` (rendimenti giornalieri, per la milestone 4).
+
+Oltre allo Sharpe netto e lordo, ogni configurazione registra il **numero di coppie-periodo
+tradate**: uno Sharpe ottenuto con poche decine di operazioni non è credibile.
+
+```sql
+SELECT config_id, round(sharpe, 2) AS sharpe, round(sharpe_gross, 2) AS sharpe_lordo,
+       n_pair_periods, n_active_periods, round(time_invested, 2) AS tempo_investito
+FROM workspace.stat_arb.gold_grid_results
+ORDER BY sharpe DESC;
+```
+
 ## Struttura
 
 ```
@@ -101,11 +140,11 @@ src/statarb/
   pipeline.py       walk-forward formazione/trading
   metrics.py        CAGR, Sharpe, Sortino, drawdown, turnover…
   synthetic.py      dati sintetici con proprietà note (test e demo)
-  lakehouse/        bronze.py, silver.py, gold.py, jobs.py (entry point dei task)
+  lakehouse/        bronze.py, silver.py, gold.py, screening.py, research.py, jobs.py
 databricks.yml      Asset Bundle (target dev e prod)
-resources/          schema, volume e job serverless
+resources/          schema, volume, job ETL e job di ricerca (serverless)
 scripts/            download_data.py, export_long.py, run_backtest.py
-tests/              35 test su dati sintetici, inclusa la pipeline su uno Spark locale
+tests/              39 test su dati sintetici, inclusa la pipeline su uno Spark locale
 ```
 
 ## Uso
