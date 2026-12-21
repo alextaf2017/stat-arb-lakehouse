@@ -119,11 +119,13 @@ def build(
     }
 
 
-DATE_COLUMNS = {"date", "formation_start", "trading_start", "trading_end"}
+DATE_COLUMNS = {"date", "formation_start", "trading_start", "trading_end", "as_of_date"}
 
 
-def write_pandas(spark: SparkSession, pdf: pd.DataFrame, table: str) -> None:
-    """Scrive un DataFrame pandas come tabella (Delta su Databricks), sovrascrivendola."""
+def write_pandas(
+    spark: SparkSession, pdf: pd.DataFrame, table: str, mode: str = "overwrite"
+) -> None:
+    """Scrive un DataFrame pandas come tabella (Delta su Databricks): overwrite o append."""
     pdf = pdf.reset_index(drop=True).copy()
     if pdf.empty:
         # Senza righe Spark non può dedurre lo schema: si lascia la tabella com'era.
@@ -146,4 +148,7 @@ def write_pandas(spark: SparkSession, pdf: pd.DataFrame, table: str) -> None:
         else:  # stringhe (anche lo StringDtype di pandas 3) e oggetti
             pdf[col] = s.astype(object).where(s.notna(), None)
     df = spark.createDataFrame(pdf)
-    df.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(table)
+    writer = df.write.mode(mode)
+    if mode == "overwrite":
+        writer = writer.option("overwriteSchema", "true")
+    writer.saveAsTable(table)

@@ -16,8 +16,8 @@ Catalog, MLflow, Jobs), con lo screening delle coppie distribuito con Spark.
 | 2 | Lakehouse su Databricks Free: Volume, tabelle Delta bronze/silver/gold, Asset Bundle, deploy da GitHub Actions | ✅ completata |
 | 3 | Screening distribuito delle coppie con Spark + griglia di 144 configurazioni tracciata con MLflow | ✅ completata |
 | 4 | Validazione: Deflated Sharpe Ratio, Probability of Backtest Overfitting (CSCV), bootstrap a blocchi | ✅ completata |
-| 5 | Job giornaliero (paper trading) + dashboard | ⏳ prossima |
-| 6 | Analisi dei risultati e conclusioni | pianificata |
+| 5 | Paper trading giornaliero (configurazione pre-registrata) + dashboard AI/BI | ✅ completata |
+| 6 | Analisi dei risultati e conclusioni | ⏳ prossima |
 
 ## Metodo
 
@@ -76,8 +76,10 @@ bundle run stat_arb_etl ───────────────>  bronze_p
   aggiustati cambiano retroattivamente). Le righe non valide finiscono in `silver_quarantine`
   con il motivo, invece di sparire.
 - **Gold** salva ogni run con `run_id` e `run_ts`.
-- Il workflow **Databricks (deploy + ETL)** parte a ogni push sul codice, ogni lunedì o a
-  mano, e richiede i secret `DATABRICKS_HOST` e `DATABRICKS_TOKEN`.
+- Il workflow **Databricks (deploy + ETL)** parte ogni giorno lavorativo, a ogni push sul
+  codice o a mano, e richiede i secret `DATABRICKS_HOST` e `DATABRICKS_TOKEN`. Scarica
+  sempre la storia completa: i prezzi aggiustati per dividendi cambiano all'indietro, e
+  attaccare giorni nuovi a uno storico vecchio creerebbe salti finti.
 
 Esempio di query (SQL editor di Databricks):
 
@@ -155,6 +157,40 @@ FROM workspace.stat_arb.gold_validation
 ORDER BY metric;
 ```
 
+## Paper trading e dashboard (milestone 5)
+
+Dopo quattro milestone passate a guardare il backtest, ogni scelta ne è in parte
+"contaminata". L'unico test pulito è sui dati che arrivano **dopo** aver fissato la
+strategia. Per questo la configurazione live è **pre-registrata il 21/12/2026** in
+`statarb/paper.py`, e non si cambia: se la si modifica, il conteggio riparte.
+
+La configurazione è formazione 1 anno, nessuna correzione FDR, conferma Johansen,
+|z| ≥ 2, hedge statico e capitale diviso tra le coppie. Non è "la migliore della griglia":
+la validazione dice che quella è frutto del caso. È la famiglia con lo Sharpe medio più
+alto, con parametri centrali per il resto.
+
+- **Ogni giorno lavorativo alle 18:37** (ora di Roma) la GitHub Action scarica i prezzi ed
+  esegue l'ETL. Il task `paper` calcola i pesi target con i dati fino alla chiusura e li
+  **registra** in `gold_paper_signals` / `gold_paper_log`. Sono tabelle append-only, con
+  l'ora di generazione, e un giorno già registrato non viene mai riscritto.
+- Il **P&L** (`gold_paper_pnl`) si calcola *solo* dai segnali registrati: pesi decisi a
+  *t*, eseguiti alla chiusura di *t+1*, con gli stessi costi del backtest. Se un giorno il
+  job non parte, le posizioni restano aperte com'erano.
+- Un test verifica che la decisione presa "oggi" con i soli dati fino a oggi coincida con
+  quella del backtest sull'intera storia: niente look-ahead.
+- Il lunedì mattina, e a ogni push sul codice, gira anche la ricerca completa (griglia +
+  validazione).
+
+**Dashboard AI/BI** `Stat-Arb Lakehouse`, deployata dal bundle
+(`resources/dashboard.yml`, generata da `scripts/build_dashboard.py`). Ha tre pagine:
+
+1. **Paper trading**: giorni registrati, rendimento cumulato, coppie aperte, equity,
+   posizioni correnti con z-score e registro delle decisioni;
+2. **Backtest e griglia**: equity storiche, effetto medio delle scelte di selezione e
+   tutte le 144 configurazioni;
+3. **Validazione**: metriche (DSR, PBO, bootstrap) e scatter Sharpe in-sample vs
+   out-of-sample sui 12.870 split.
+
 ## Struttura
 
 ```
@@ -170,11 +206,14 @@ src/statarb/
   metrics.py        CAGR, Sharpe, Sortino, drawdown, turnover…
   synthetic.py      dati sintetici con proprietà note (test e demo)
   validation.py     PSR, Deflated Sharpe, PBO (CSCV), bootstrap a blocchi
-  lakehouse/        bronze.py, silver.py, gold.py, screening.py, research.py, validate.py, jobs.py
+  paper.py          configurazione live pre-registrata, segnale giornaliero, P&L dai segnali
+  lakehouse/        bronze.py, silver.py, gold.py, screening.py, research.py, validate.py,
+                    paper_job.py, jobs.py
 databricks.yml      Asset Bundle (target dev e prod)
-resources/          schema, volume, job ETL e job di ricerca (serverless)
-scripts/            download_data.py, export_long.py, run_backtest.py
-tests/              49 test su dati sintetici, inclusa la pipeline su uno Spark locale
+resources/          schema, volume, job ETL (+ paper), job di ricerca, dashboard
+dashboards/         dashboard AI/BI (JSON generato da scripts/build_dashboard.py)
+scripts/            download_data.py, export_long.py, run_backtest.py, build_dashboard.py
+tests/              54 test su dati sintetici, inclusa la pipeline su uno Spark locale
 ```
 
 ## Uso

@@ -1,0 +1,7 @@
+resources:
+  dashboards:
+    stat_arb_dashboard:
+      display_name: "Stat-Arb Lakehouse"
+      # Generato da scripts/build_dashboard.py: si modifica lo script, non il JSON.
+      file_path: ../dashboards/stat_arb.lvdash.json
+      warehouse_id: ${var.warehouse_id}

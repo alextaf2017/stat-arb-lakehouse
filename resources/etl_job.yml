@@ -2,7 +2,7 @@ resources:
   jobs:
     stat_arb_etl:
       name: stat_arb_etl
-      description: Volume -> bronze -> silver -> gold (strategia statica e Kalman).
+      description: Volume -> bronze -> silver -> gold (strategia statica e Kalman) + paper trading.
       max_concurrent_runs: 1
       # Nessun cluster: i task girano su compute serverless (l'unico in Free Edition).
 
@@ -36,6 +36,15 @@ resources:
           python_wheel_task:
             package_name: statarb
             entry_point: statarb-gold
+            parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
+
+        - task_key: paper
+          depends_on:
+            - task_key: silver
+          environment_key: default
+          python_wheel_task:
+            package_name: statarb
+            entry_point: statarb-paper
             parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
 
       environments:

@@ -20,6 +20,10 @@ variables:
   schema:
     description: Schema che contiene volume e tabelle
     default: stat_arb
+  warehouse_id:
+    description: >
+      SQL warehouse della dashboard. In CI lo trova la GitHub Action e lo passa come
+      BUNDLE_VAR_warehouse_id; in locale: --var="warehouse_id=<id>".
 
 targets:
   # Copia di sviluppo: risorse con prefisso "[dev <utente>]", schedule in pausa.

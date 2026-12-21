@@ -52,6 +52,7 @@ class StrategyResult:
     periods: list[PeriodLog] = field(default_factory=list)
     screens: pd.DataFrame = field(default_factory=pd.DataFrame)  # tutti i test, per periodo
     pair_positions: pd.DataFrame = field(default_factory=pd.DataFrame)  # +1/-1/0 per coppia
+    pair_zscores: pd.DataFrame = field(default_factory=pd.DataFrame)  # z-score, NaN se non tradata
 
 
 def _pair_signal(
@@ -62,8 +63,13 @@ def _pair_signal(
     trading_idx: pd.DatetimeIndex,
     params: StrategyParams,
     hedge: HedgeMethod,
-) -> tuple[pd.Series, pd.Series]:
-    """(posizione, beta) della coppia sui giorni di trading."""
+    close_at_end: bool = True,
+) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """(posizione, beta, z-score) della coppia sui giorni di trading.
+
+    `close_at_end=False` per la finestra ancora in corso (paper trading): il suo ultimo
+    giorno è "oggi", non la fine del periodo, quindi non si chiude nulla.
+    """
     form = log_px.loc[formation_idx, [y, x]].dropna()
     alpha0, beta0 = ols_hedge_ratio(form[y].to_numpy(), form[x].to_numpy())
     resid = form[y] - alpha0 - beta0 * form[x]
@@ -98,8 +104,9 @@ def _pair_signal(
     z = z.mask(missing)
 
     pos = zscore_positions(z, params.entry_z, params.exit_z, params.stop_z)
-    pos.iloc[-1] = 0.0  # chiusura forzata a fine periodo di trading
-    return pos, beta.ffill().fillna(beta0)
+    if close_at_end:
+        pos.iloc[-1] = 0.0  # chiusura forzata a fine periodo di trading
+    return pos, beta.ffill().fillna(beta0), z
 
 
 @dataclass(frozen=True)
@@ -183,6 +190,7 @@ def run_from_screens(
     periods: list[PeriodLog] = []
     selected_screens: list[pd.DataFrame] = []
     positions: dict[str, list[pd.Series]] = {}
+    zscores: dict[str, list[pd.Series]] = {}
 
     for w in windows:
         tests = by_start.get(w.trading_start.normalize(), pd.DataFrame(columns=TEST_COLUMNS))
@@ -209,10 +217,14 @@ def run_from_screens(
             continue
         slot = 1.0 / (params.max_pairs if params.capital == "slots" else len(pairs))
         for y, x in pairs:
-            pos, beta = _pair_signal(log_px, y, x, w.formation_idx, w.trading_idx, params, hedge)
+            complete = len(w.trading_idx) == params.trading_days
+            pos, beta, z = _pair_signal(
+                log_px, y, x, w.formation_idx, w.trading_idx, params, hedge, close_at_end=complete
+            )
             wts = pair_weights(pos, beta, y, x) * slot
             weights.loc[w.trading_idx, [y, x]] += wts[[y, x]].to_numpy()
             positions.setdefault(f"{y}/{x}", []).append(pos)
+            zscores.setdefault(f"{y}/{x}", []).append(z)
 
     bt = run_backtest(
         prices,
@@ -241,6 +253,9 @@ def run_from_screens(
         periods=periods,
         screens=pd.concat(selected_screens, ignore_index=True),
         pair_positions=pair_pos,
+        pair_zscores=pd.DataFrame({k: pd.concat(v) for k, v in zscores.items()}).reindex(dates[F:])
+        if zscores
+        else pd.DataFrame(),
     )
 
 

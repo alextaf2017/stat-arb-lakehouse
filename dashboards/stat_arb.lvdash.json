@@ -1,0 +1,1032 @@
+{
+  "datasets": [
+    {
+      "name": "paper_pnl",
+      "displayName": "paper_pnl",
+      "query": "SELECT date, equity, drawdown, returns FROM `workspace`.`stat_arb`.gold_paper_pnl"
+    },
+    {
+      "name": "paper_kpi",
+      "displayName": "paper_kpi",
+      "query": "SELECT\n  (SELECT count(*) FROM `workspace`.`stat_arb`.gold_paper_log) AS giorni_registrati,\n  (SELECT round(100 * (equity - 1), 2) FROM `workspace`.`stat_arb`.gold_paper_pnl ORDER BY date DESC LIMIT 1)\n    AS rendimento_pct,\n  (SELECT n_open_pairs FROM `workspace`.`stat_arb`.gold_paper_log ORDER BY as_of_date DESC LIMIT 1)\n    AS coppie_aperte"
+    },
+    {
+      "name": "paper_positions",
+      "displayName": "paper_positions",
+      "query": "SELECT pair AS coppia, side AS lato, round(z, 2) AS z_score,\n  round(weight_y, 4) AS peso_y, round(weight_x, 4) AS peso_x, as_of_date AS al\nFROM `workspace`.`stat_arb`.gold_paper_positions"
+    },
+    {
+      "name": "paper_log",
+      "displayName": "paper_log",
+      "query": "SELECT as_of_date AS giorno, generated_at AS generato_alle,\n  n_open_pairs AS coppie, round(gross_exposure, 3) AS esposizione_lorda, pairs AS coppie_aperte\nFROM `workspace`.`stat_arb`.gold_paper_log ORDER BY as_of_date DESC"
+    },
+    {
+      "name": "equity_history",
+      "displayName": "equity_history",
+      "query": "SELECT date, equity, 'Live config (storico)' AS serie\nFROM `workspace`.`stat_arb`.gold_paper_backtest\nUNION ALL\nSELECT date, equity, concat('M2 baseline - ', hedge) AS serie FROM `workspace`.`stat_arb`.gold_strategy_daily"
+    },
+    {
+      "name": "grid_top",
+      "displayName": "grid_top",
+      "query": "SELECT config_id, round(sharpe, 2) AS sharpe,\n  round(sharpe_gross, 2) AS sharpe_lordo,\n  CAST(n_pair_periods AS INT) AS coppie_periodo, round(time_invested, 2) AS tempo_investito\nFROM `workspace`.`stat_arb`.gold_grid_results ORDER BY sharpe DESC"
+    },
+    {
+      "name": "grid_family",
+      "displayName": "grid_family",
+      "query": "SELECT CAST(formation_days AS INT) AS formazione,\n  coalesce(CAST(fdr_alpha AS STRING), 'nessuna') AS fdr, require_johansen AS johansen,\n  round(avg(sharpe), 2) AS sharpe_medio, round(avg(sharpe_gross), 2) AS sharpe_lordo_medio,\n  CAST(round(avg(n_pair_periods)) AS INT) AS coppie_periodo\nFROM `workspace`.`stat_arb`.gold_grid_results GROUP BY ALL ORDER BY sharpe_medio DESC"
+    },
+    {
+      "name": "validation",
+      "displayName": "validation",
+      "query": "SELECT metric AS metrica, round(value, 3) AS valore, text AS testo\nFROM `workspace`.`stat_arb`.gold_validation ORDER BY metric"
+    },
+    {
+      "name": "pbo",
+      "displayName": "pbo",
+      "query": "SELECT is_sharpe, oos_sharpe FROM `workspace`.`stat_arb`.gold_validation_pbo"
+    }
+  ],
+  "pages": [
+    {
+      "name": "paper",
+      "displayName": "Paper trading",
+      "layout": [
+        {
+          "widget": {
+            "name": "t_paper",
+            "textbox_spec": "# Paper trading\nConfigurazione **pre-registrata il 21/12/2026** (formazione 1 anno, nessuna correzione FDR, conferma Johansen, |z| ≥ 2, hedge statico, capitale diviso tra le coppie). Ogni sera i pesi target vengono **registrati prima** di conoscere i rendimenti successivi: è l'unico test davvero fuori campione."
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "k_days",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "paper_kpi",
+                  "fields": [
+                    {
+                      "name": "giorni_registrati",
+                      "expression": "`giorni_registrati`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "giorni_registrati",
+                  "displayName": "Giorni registrati"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Giorni registrati"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "k_ret",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "paper_kpi",
+                  "fields": [
+                    {
+                      "name": "rendimento_pct",
+                      "expression": "`rendimento_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "rendimento_pct",
+                  "displayName": "Rendimento cumulato (%)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Rendimento cumulato (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "k_pairs",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "paper_kpi",
+                  "fields": [
+                    {
+                      "name": "coppie_aperte",
+                      "expression": "`coppie_aperte`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "coppie_aperte",
+                  "displayName": "Coppie aperte"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Coppie aperte"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_paper_eq",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "paper_pnl",
+                  "fields": [
+                    {
+                      "name": "date",
+                      "expression": "`date`"
+                    },
+                    {
+                      "name": "equity",
+                      "expression": "`equity`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "date",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "date"
+                },
+                "y": {
+                  "fieldName": "equity",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "equity"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Equity paper trading",
+                "showDescription": false,
+                "description": ""
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_pos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "paper_positions",
+                  "fields": [
+                    {
+                      "name": "coppia",
+                      "expression": "`coppia`"
+                    },
+                    {
+                      "name": "lato",
+                      "expression": "`lato`"
+                    },
+                    {
+                      "name": "z_score",
+                      "expression": "`z_score`"
+                    },
+                    {
+                      "name": "peso_y",
+                      "expression": "`peso_y`"
+                    },
+                    {
+                      "name": "peso_x",
+                      "expression": "`peso_x`"
+                    },
+                    {
+                      "name": "al",
+                      "expression": "`al`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "coppia",
+                    "type": "string",
+                    "displayAs": "string",
+                    "visible": true,
+                    "order": 0,
+                    "title": "coppia",
+                    "alignContent": "left",
+                    "allowSearch": true,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "lato",
+                    "type": "string",
+                    "displayAs": "string",
+                    "visible": true,
+                    "order": 1,
+                    "title": "lato",
+                    "alignContent": "left",
+                    "allowSearch": true,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "z_score",
+                    "type": "float",
+                    "displayAs": "float",
+                    "visible": true,
+                    "order": 2,
+                    "title": "z_score",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "peso_y",
+                    "type": "float",
+                    "displayAs": "float",
+                    "visible": true,
+                    "order": 3,
+                    "title": "peso_y",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "peso_x",
+                    "type": "float",
+                    "displayAs": "float",
+                    "visible": true,
+                    "order": 4,
+                    "title": "peso_x",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "al",
+                    "type": "date",
+                    "displayAs": "date",
+                    "visible": true,
+                    "order": 5,
+                    "title": "al",
+                    "alignContent": "left",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false,
+              "frame": {
+                "showTitle": true,
+                "title": "Posizioni all'ultima decisione"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_log",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "paper_log",
+                  "fields": [
+                    {
+                      "name": "giorno",
+                      "expression": "`giorno`"
+                    },
+                    {
+                      "name": "generato_alle",
+                      "expression": "`generato_alle`"
+                    },
+                    {
+                      "name": "coppie",
+                      "expression": "`coppie`"
+                    },
+                    {
+                      "name": "esposizione_lorda",
+                      "expression": "`esposizione_lorda`"
+                    },
+                    {
+                      "name": "coppie_aperte",
+                      "expression": "`coppie_aperte`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "giorno",
+                    "type": "date",
+                    "displayAs": "date",
+                    "visible": true,
+                    "order": 0,
+                    "title": "giorno",
+                    "alignContent": "left",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "generato_alle",
+                    "type": "datetime",
+                    "displayAs": "datetime",
+                    "visible": true,
+                    "order": 1,
+                    "title": "generato_alle",
+                    "alignContent": "left",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "coppie",
+                    "type": "integer",
+                    "displayAs": "integer",
+                    "visible": true,
+                    "order": 2,
+                    "title": "coppie",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "esposizione_lorda",
+                    "type": "float",
+                    "displayAs": "float",
+                    "visible": true,
+                    "order": 3,
+                    "title": "esposizione_lorda",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "coppie_aperte",
+                    "type": "string",
+                    "displayAs": "string",
+                    "visible": true,
+                    "order": 4,
+                    "title": "coppie_aperte",
+                    "alignContent": "left",
+                    "allowSearch": true,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false,
+              "frame": {
+                "showTitle": true,
+                "title": "Registro delle decisioni (append-only)"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 10,
+            "width": 3,
+            "height": 6
+          }
+        }
+      ]
+    },
+    {
+      "name": "research",
+      "displayName": "Backtest e griglia",
+      "layout": [
+        {
+          "widget": {
+            "name": "c_hist",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "equity_history",
+                  "fields": [
+                    {
+                      "name": "date",
+                      "expression": "`date`"
+                    },
+                    {
+                      "name": "equity",
+                      "expression": "`equity`"
+                    },
+                    {
+                      "name": "serie",
+                      "expression": "`serie`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "date",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "date"
+                },
+                "y": {
+                  "fieldName": "equity",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "equity"
+                },
+                "color": {
+                  "fieldName": "serie",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "serie"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Backtest 2011-oggi",
+                "showDescription": true,
+                "description": "Equity storica della configurazione live e delle due versioni della milestone 2"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_family",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "grid_family",
+                  "fields": [
+                    {
+                      "name": "formazione",
+                      "expression": "`formazione`"
+                    },
+                    {
+                      "name": "fdr",
+                      "expression": "`fdr`"
+                    },
+                    {
+                      "name": "johansen",
+                      "expression": "`johansen`"
+                    },
+                    {
+                      "name": "sharpe_medio",
+                      "expression": "`sharpe_medio`"
+                    },
+                    {
+                      "name": "sharpe_lordo_medio",
+                      "expression": "`sharpe_lordo_medio`"
+                    },
+                    {
+                      "name": "coppie_periodo",
+                      "expression": "`coppie_periodo`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "formazione",
+                    "type": "integer",
+                    "displayAs": "integer",
+                    "visible": true,
+                    "order": 0,
+                    "title": "formazione",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "fdr",
+                    "type": "string",
+                    "displayAs": "string",
+                    "visible": true,
+                    "order": 1,
+                    "title": "fdr",
+                    "alignContent": "left",
+                    "allowSearch": true,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "johansen",
+                    "type": "string",
+                    "displayAs": "string",
+                    "visible": true,
+                    "order": 2,
+                    "title": "johansen",
+                    "alignContent": "left",
+                    "allowSearch": true,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "sharpe_medio",
+                    "type": "float",
+                    "displayAs": "float",
+                    "visible": true,
+                    "order": 3,
+                    "title": "sharpe_medio",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "sharpe_lordo_medio",
+                    "type": "float",
+                    "displayAs": "float",
+                    "visible": true,
+                    "order": 4,
+                    "title": "sharpe_lordo_medio",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "coppie_periodo",
+                    "type": "integer",
+                    "displayAs": "integer",
+                    "visible": true,
+                    "order": 5,
+                    "title": "coppie_periodo",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false,
+              "frame": {
+                "showTitle": true,
+                "title": "Griglia: effetto medio delle scelte di selezione"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 3,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_grid",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "grid_top",
+                  "fields": [
+                    {
+                      "name": "config_id",
+                      "expression": "`config_id`"
+                    },
+                    {
+                      "name": "sharpe",
+                      "expression": "`sharpe`"
+                    },
+                    {
+                      "name": "sharpe_lordo",
+                      "expression": "`sharpe_lordo`"
+                    },
+                    {
+                      "name": "coppie_periodo",
+                      "expression": "`coppie_periodo`"
+                    },
+                    {
+                      "name": "tempo_investito",
+                      "expression": "`tempo_investito`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "config_id",
+                    "type": "string",
+                    "displayAs": "string",
+                    "visible": true,
+                    "order": 0,
+                    "title": "config_id",
+                    "alignContent": "left",
+                    "allowSearch": true,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "sharpe",
+                    "type": "float",
+                    "displayAs": "float",
+                    "visible": true,
+                    "order": 1,
+                    "title": "sharpe",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "sharpe_lordo",
+                    "type": "float",
+                    "displayAs": "float",
+                    "visible": true,
+                    "order": 2,
+                    "title": "sharpe_lordo",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "coppie_periodo",
+                    "type": "integer",
+                    "displayAs": "integer",
+                    "visible": true,
+                    "order": 3,
+                    "title": "coppie_periodo",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "tempo_investito",
+                    "type": "float",
+                    "displayAs": "float",
+                    "visible": true,
+                    "order": 4,
+                    "title": "tempo_investito",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false,
+              "frame": {
+                "showTitle": true,
+                "title": "Griglia: tutte le 144 configurazioni"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 7,
+            "width": 3,
+            "height": 8
+          }
+        }
+      ]
+    },
+    {
+      "name": "validation",
+      "displayName": "Validazione",
+      "layout": [
+        {
+          "widget": {
+            "name": "t_val",
+            "textbox_spec": "# Validazione\nIl migliore di 144 tentativi è credibile? **Deflated Sharpe** (soglia = Sharpe massimo atteso per caso), **PBO** con CSCV (quante volte il migliore in-sample finisce sotto la mediana out-of-sample) e **bootstrap** a blocchi."
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_val",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "validation",
+                  "fields": [
+                    {
+                      "name": "metrica",
+                      "expression": "`metrica`"
+                    },
+                    {
+                      "name": "valore",
+                      "expression": "`valore`"
+                    },
+                    {
+                      "name": "testo",
+                      "expression": "`testo`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "metrica",
+                    "type": "string",
+                    "displayAs": "string",
+                    "visible": true,
+                    "order": 0,
+                    "title": "metrica",
+                    "alignContent": "left",
+                    "allowSearch": true,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "valore",
+                    "type": "float",
+                    "displayAs": "float",
+                    "visible": true,
+                    "order": 1,
+                    "title": "valore",
+                    "alignContent": "right",
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  },
+                  {
+                    "fieldName": "testo",
+                    "type": "string",
+                    "displayAs": "string",
+                    "visible": true,
+                    "order": 2,
+                    "title": "testo",
+                    "alignContent": "left",
+                    "allowSearch": true,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ]
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "itemsPerPage": 25,
+              "condensed": true,
+              "withRowNumber": false,
+              "frame": {
+                "showTitle": true,
+                "title": "Metriche di validazione"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "c_pbo",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "pbo",
+                  "fields": [
+                    {
+                      "name": "is_sharpe",
+                      "expression": "`is_sharpe`"
+                    },
+                    {
+                      "name": "oos_sharpe",
+                      "expression": "`oos_sharpe`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "scatter",
+              "encodings": {
+                "x": {
+                  "fieldName": "is_sharpe",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "is_sharpe"
+                },
+                "y": {
+                  "fieldName": "oos_sharpe",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "oos_sharpe"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sharpe in-sample vs out-of-sample del migliore IS (12.870 split)",
+                "showDescription": true,
+                "description": "Pendenza negativa = più brilla in-sample, peggio va fuori campione"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 9
+          }
+        }
+      ]
+    }
+  ]
+}

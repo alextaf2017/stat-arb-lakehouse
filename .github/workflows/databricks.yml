@@ -1,10 +1,10 @@
 name: Databricks (deploy + ETL)
 
-# 1. scarica i prezzi da Yahoo Finance (qui c'è internet, su Databricks Free no);
-# 2. deploya l'Asset Bundle (schema, volume, job, wheel);
-# 3. carica il file dei prezzi nel Volume;
-# 4. lancia il job bronze -> silver -> gold e aspetta che finisca;
-# 5. lancia il job di ricerca (griglia di configurazioni, tracciata con MLflow).
+# Due modalità:
+#   giornaliera (lun-ven dopo la chiusura delle borse europee): prezzi aggiornati,
+#     bronze/silver/gold e registrazione della decisione di paper trading;
+#   completa (push sul codice, lunedì mattina, avvio manuale): in più la griglia di
+#     ricerca + validazione.
 #
 # Richiede i secret DATABRICKS_HOST e DATABRICKS_TOKEN (Settings -> Secrets -> Actions).
 
@@ -15,11 +15,13 @@ on:
     paths:
       - "src/**"
       - "resources/**"
+      - "dashboards/**"
       - "databricks.yml"
       - "pyproject.toml"
       - ".github/workflows/databricks.yml"
   schedule:
-    - cron: "23 6 * * 1" # ogni lunedì
+    - cron: "37 17 * * 1-5" # giornaliero: 18:37 a Roma (ora solare)
+    - cron: "23 6 * * 1" # settimanale: lunedì mattina, ricerca completa
 
 concurrency:
   group: databricks-prod
@@ -30,6 +32,7 @@ env:
   DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
   CATALOG: workspace
   SCHEMA: stat_arb
+  DAILY: ${{ github.event_name == 'schedule' && github.event.schedule == '37 17 * * 1-5' }}
 
 jobs:
   deploy-and-run:
@@ -47,16 +50,26 @@ jobs:
 
       - uses: databricks/setup-cli@main
 
-      - name: Controlla i secret
+      - name: Controlla i secret e trova il SQL warehouse
         run: |
           if [ -z "$DATABRICKS_HOST" ] || [ -z "$DATABRICKS_TOKEN" ]; then
             echo "::error::Mancano i secret DATABRICKS_HOST e/o DATABRICKS_TOKEN"; exit 1
           fi
           databricks current-user me --output json | python -c "import json,sys; print('Utente Databricks:', json.load(sys.stdin)['userName'])"
+          WH=$(databricks warehouses list --output json | python -c "
+          import json, sys
+          d = json.load(sys.stdin)
+          d = d.get('warehouses', d) if isinstance(d, dict) else d
+          print(d[0]['id'])")
+          echo "SQL warehouse: $WH"
+          echo "BUNDLE_VAR_warehouse_id=$WH" >> "$GITHUB_ENV"
+          echo "Modalità giornaliera: $DAILY"
 
       - name: Scarica i prezzi
         run: |
           pip install -e ".[data]"
+          # Sempre la storia completa: i prezzi aggiustati per dividendi cambiano
+          # all'indietro, e unire uno storico vecchio a giorni nuovi creerebbe salti finti.
           python scripts/download_data.py --start 2010-01-01
           python scripts/export_long.py --out "dist_data/prices_$(date -u +%Y-%m-%dT%H%M).parquet"
 
@@ -71,10 +84,10 @@ jobs:
           for f in dist_data/*.parquet; do
             databricks fs cp "$f" "dbfs:/Volumes/$CATALOG/$SCHEMA/raw/prices/$(basename "$f")"
           done
-          databricks fs ls "dbfs:/Volumes/$CATALOG/$SCHEMA/raw/prices/"
 
-      - name: Esegui il job ETL
+      - name: Esegui il job ETL (+ paper trading)
         run: databricks bundle run -t prod stat_arb_etl
 
-      - name: Esegui la griglia di ricerca (screening distribuito + MLflow)
+      - name: Esegui la griglia di ricerca e la validazione
+        if: env.DAILY != 'true'
         run: databricks bundle run -t prod stat_arb_research

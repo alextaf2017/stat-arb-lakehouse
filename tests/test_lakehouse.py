@@ -145,3 +145,23 @@ def test_gold(spark, names, universe):
         == 1
     )
     assert info["n_tickers"] == len(sectors)
+
+
+def test_paper_is_append_only_and_idempotent(spark, names, universe):
+    from statarb.lakehouse.paper_job import run_paper
+
+    _, sectors = universe
+    kw = dict(silver_table=names.table("silver_prices"), prefix=names.table("gold"))
+    first = run_paper(spark, sectors=sectors, paper_start=date(2000, 1, 1), **kw)
+    second = run_paper(spark, sectors=sectors, paper_start=date(2000, 1, 1), **kw)
+    assert first["logged_today"] and not second["logged_today"] and second["already_logged"]
+    log = spark.table(names.table("gold_paper_log")).toPandas()
+    assert len(log) == 1  # stesso giorno: una sola decisione registrata
+    assert spark.table(names.table("gold_paper_positions")).count() >= 1
+    pnl = spark.table(names.table("gold_paper_pnl")).toPandas()
+    assert len(pnl) == 1 and pnl["returns"].iloc[0] == 0  # appena partito: nessun rendimento
+    hist = spark.table(names.table("gold_paper_backtest")).toPandas()
+    assert len(hist) > 0 and set(hist["hedge"]) == {"static"}
+    # Prima della data di partenza non si registra nulla.
+    late = run_paper(spark, sectors=sectors, **kw)
+    assert not late["logged_today"]

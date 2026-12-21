@@ -30,9 +30,12 @@ def test_finds_true_pairs_and_makes_money(universe, hedge):
 
 def test_positions_closed_at_end_of_each_period(universe):
     prices, sectors = universe
-    res = run_strategy(prices, sectors=sectors)
+    params = StrategyParams()
+    res = run_strategy(prices, params, sectors=sectors)
     for period in res.periods:
-        assert (res.target_weights.loc[period.trading_end] == 0).all()
+        n_days = len(prices.loc[period.trading_start : period.trading_end])
+        if n_days == params.trading_days:  # l'ultima finestra può essere ancora in corso
+            assert (res.target_weights.loc[period.trading_end] == 0).all()
 
 
 def test_no_look_ahead(universe):

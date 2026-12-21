@@ -7,6 +7,7 @@ Ogni task riceve --catalog e --schema; i nomi delle tabelle derivano da lì:
     gold:    silver_prices  ->  gold_strategy_*, gold_pair_*
     research: silver_prices ->  gold_pair_tests, gold_grid_results, gold_grid_returns (+ MLflow)
     validation: gold_grid_returns -> gold_validation, gold_validation_configs, gold_validation_pbo
+    paper:   silver_prices  ->  gold_paper_* (segnali giornalieri append-only e P&L)
 
 In locale si può passare --catalog spark_catalog e --source-dir per usare uno Spark locale.
 """
@@ -24,6 +25,7 @@ from pyspark.sql import SparkSession
 from statarb.config import sector_of
 from statarb.lakehouse import bronze as bronze_mod
 from statarb.lakehouse import gold as gold_mod
+from statarb.lakehouse import paper_job as paper_mod
 from statarb.lakehouse import research as research_mod
 from statarb.lakehouse import silver as silver_mod
 from statarb.lakehouse import validate as validate_mod
@@ -128,3 +130,15 @@ def validation(argv: list[str] | None = None) -> None:
         mlflow_experiment=None if args.no_mlflow else _experiment(spark),
     )
     _log("validation", info)
+
+
+def paper(argv: list[str] | None = None) -> None:
+    names, _ = _parse(argv)
+    warnings.filterwarnings("ignore", module="statsmodels")
+    info = paper_mod.run_paper(
+        get_spark(),
+        silver_table=names.table("silver_prices"),
+        prefix=names.table("gold"),
+        sectors=sector_of(),
+    )
+    _log("paper", info)
