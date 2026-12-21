@@ -13,8 +13,8 @@ Catalog, MLflow, Jobs), con lo screening delle coppie distribuito con Spark.
 | Milestone | Contenuto | Stato |
 |---|---|---|
 | 1 | Libreria core: cointegrazione, OU, Kalman, segnali, backtest long/short, test | ✅ completata |
-| 2 | Lakehouse su Databricks Free: Volume, tabelle Delta bronze/silver/gold | ⏳ prossima |
-| 3 | Screening distribuito delle coppie con Spark + tracking MLflow | pianificata |
+| 2 | Lakehouse su Databricks Free: Volume, tabelle Delta bronze/silver/gold, Asset Bundle, deploy da GitHub Actions | ✅ completata |
+| 3 | Screening distribuito delle coppie con Spark + tracking MLflow | ⏳ prossima |
 | 4 | Validazione: walk-forward, Deflated Sharpe Ratio, bootstrap | pianificata |
 | 5 | Job giornaliero (paper trading) + dashboard | pianificata |
 | 6 | Analisi dei risultati e conclusioni | pianificata |
@@ -49,6 +49,44 @@ Si tradano al massimo 10 coppie, in ordine di p-value, senza usare due volte lo 
   verificato da test che alterano i prezzi futuri e controllano che i pesi passati non cambino);
 - costi di transazione di 5 bps per lato e costo del prestito titoli di 50 bps annui sulla gamba short.
 
+## Lakehouse su Databricks
+
+```
+GitHub Actions (internet)                Databricks Free Edition (serverless)
+──────────────────────────               ─────────────────────────────────────────────
+download Yahoo Finance                   Volume  workspace.stat_arb.raw/prices/*.parquet
+  -> parquet long (date,ticker,close) ──>        │
+bundle deploy (schema, volume, job)              ▼  task bronze   (append idempotente)
+bundle run stat_arb_etl ───────────────>  bronze_prices
+                                                 ▼  task silver   (dedup, qualità, quarantena)
+                                          silver_prices · silver_quarantine · silver_tickers
+                                                 ▼  task gold     (walk-forward static + Kalman)
+                                          gold_strategy_daily · gold_strategy_summary
+                                          gold_pair_screen · gold_pair_selection · gold_pair_positions
+```
+
+- **Perché i dati arrivano da GitHub**: in Free Edition l'accesso a internet dal compute è
+  limitato a pochi domini, quindi il download avviene nella GitHub Action e su Databricks
+  arriva solo il file.
+- **Asset Bundle** (`databricks.yml`, `resources/`): schema, volume e job sono codice. Il
+  job usa il wheel di questo repo; i tre task sono gli entry point `statarb-bronze`,
+  `statarb-silver` e `statarb-gold`.
+- **Bronze** è append-only e idempotente: un file già caricato non viene ricaricato.
+- **Silver** tiene una riga per (ticker, data) prendendo l'ingestion più recente (i prezzi
+  aggiustati cambiano retroattivamente). Le righe non valide finiscono in `silver_quarantine`
+  con il motivo, invece di sparire.
+- **Gold** salva ogni run con `run_id` e `run_ts`.
+- Il workflow **Databricks (deploy + ETL)** parte a ogni push sul codice, ogni lunedì o a
+  mano, e richiede i secret `DATABRICKS_HOST` e `DATABRICKS_TOKEN`.
+
+Esempio di query (SQL editor di Databricks):
+
+```sql
+SELECT hedge, metric, round(value, 3) AS value
+FROM workspace.stat_arb.gold_strategy_summary
+ORDER BY metric, hedge;
+```
+
 ## Struttura
 
 ```
@@ -63,15 +101,18 @@ src/statarb/
   pipeline.py       walk-forward formazione/trading
   metrics.py        CAGR, Sharpe, Sortino, drawdown, turnover…
   synthetic.py      dati sintetici con proprietà note (test e demo)
-scripts/            download_data.py, run_backtest.py
-tests/              32 test, tutti su dati sintetici
+  lakehouse/        bronze.py, silver.py, gold.py, jobs.py (entry point dei task)
+databricks.yml      Asset Bundle (target dev e prod)
+resources/          schema, volume e job serverless
+scripts/            download_data.py, export_long.py, run_backtest.py
+tests/              35 test su dati sintetici, inclusa la pipeline su uno Spark locale
 ```
 
 ## Uso
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e ".[data,dev]"
+pip install -e ".[data,dev,spark]"   # spark: serve anche Java per i test
 
 python scripts/run_backtest.py --synthetic   # demo senza internet
 python scripts/download_data.py              # prezzi reali in data/prices.parquet

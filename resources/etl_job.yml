@@ -1,0 +1,47 @@
+resources:
+  jobs:
+    stat_arb_etl:
+      name: stat_arb_etl
+      description: Volume -> bronze -> silver -> gold (strategia statica e Kalman).
+      max_concurrent_runs: 1
+      # Nessun cluster: i task girano su compute serverless (l'unico in Free Edition).
+
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.stat_arb.name}
+
+      tasks:
+        - task_key: bronze
+          environment_key: default
+          python_wheel_task:
+            package_name: statarb
+            entry_point: statarb-bronze
+            parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
+
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          environment_key: default
+          python_wheel_task:
+            package_name: statarb
+            entry_point: statarb-silver
+            parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
+
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          environment_key: default
+          python_wheel_task:
+            package_name: statarb
+            entry_point: statarb-gold
+            parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              # Il wheel costruito da questo repo; statsmodels & co. arrivano come sue dipendenze.
+              - ../dist/*.whl

@@ -1,13 +1,11 @@
 name: Backtest su dati reali
 
-# Scarica i prezzi da Yahoo Finance ed esegue il backtest. Si lancia a mano dalla scheda
-# Actions ("Run workflow") e ogni lunedì. Prezzi e risultati restano come artifact del run.
-# Nella milestone 2 questo job caricherà anche i prezzi nel Volume di Databricks.
+# Scarica i prezzi da Yahoo Finance ed esegue il backtest su GitHub, senza Databricks.
+# Si lancia a mano dalla scheda Actions ("Run workflow"). Prezzi e report restano come
+# artifact del run. La pipeline completa su Databricks è in databricks.yml.
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 6 * * 1"
 
 jobs:
   backtest:

@@ -1,0 +1,14 @@
+resources:
+  schemas:
+    stat_arb:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+      comment: Statistical arbitrage su azioni europee (bronze/silver/gold). Gestito da Asset Bundle.
+
+  volumes:
+    raw:
+      catalog_name: ${var.catalog}
+      # Il riferimento allo schema crea la dipendenza: prima lo schema, poi il volume.
+      schema_name: ${resources.schemas.stat_arb.name}
+      name: raw
+      comment: File di prezzi caricati dalla GitHub Action (formato long date, ticker, close).

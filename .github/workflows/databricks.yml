@@ -1,0 +1,75 @@
+name: Databricks (deploy + ETL)
+
+# 1. scarica i prezzi da Yahoo Finance (qui c'è internet, su Databricks Free no);
+# 2. deploya l'Asset Bundle (schema, volume, job, wheel);
+# 3. carica il file dei prezzi nel Volume;
+# 4. lancia il job bronze -> silver -> gold e aspetta che finisca.
+#
+# Richiede i secret DATABRICKS_HOST e DATABRICKS_TOKEN (Settings -> Secrets -> Actions).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "resources/**"
+      - "databricks.yml"
+      - "pyproject.toml"
+      - ".github/workflows/databricks.yml"
+  schedule:
+    - cron: "23 6 * * 1" # ogni lunedì
+
+concurrency:
+  group: databricks-prod
+  cancel-in-progress: false
+
+env:
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+  CATALOG: workspace
+  SCHEMA: stat_arb
+
+jobs:
+  deploy-and-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: astral-sh/setup-uv@v6
+
+      - uses: databricks/setup-cli@main
+
+      - name: Controlla i secret
+        run: |
+          if [ -z "$DATABRICKS_HOST" ] || [ -z "$DATABRICKS_TOKEN" ]; then
+            echo "::error::Mancano i secret DATABRICKS_HOST e/o DATABRICKS_TOKEN"; exit 1
+          fi
+          databricks current-user me --output json | python -c "import json,sys; print('Utente Databricks:', json.load(sys.stdin)['userName'])"
+
+      - name: Scarica i prezzi
+        run: |
+          pip install -e ".[data]"
+          python scripts/download_data.py --start 2010-01-01
+          python scripts/export_long.py --out "dist_data/prices_$(date -u +%Y-%m-%dT%H%M).parquet"
+
+      - name: Valida e deploya il bundle
+        run: |
+          databricks bundle validate -t prod
+          databricks bundle deploy -t prod
+
+      - name: Carica i prezzi nel Volume
+        run: |
+          for f in dist_data/*.parquet; do
+            databricks fs cp "$f" "dbfs:/Volumes/$CATALOG/$SCHEMA/raw/prices/$(basename "$f")"
+          done
+          databricks fs ls "dbfs:/Volumes/$CATALOG/$SCHEMA/raw/prices/"
+
+      - name: Esegui il job ETL
+        run: databricks bundle run -t prod stat_arb_etl

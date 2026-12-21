@@ -19,6 +19,8 @@ dependencies = [
 [project.optional-dependencies]
 # Download dei prezzi: separato, perché su Databricks i dati arrivano già nel Volume.
 data = ["yfinance>=0.2.50"]
+# Spark locale per i test del lakehouse (su Databricks PySpark è già nel runtime).
+spark = ["pyspark>=3.5,<4.1"]
 dev = [
     "pytest>=8",
     "pytest-cov>=5",
@@ -27,13 +29,22 @@ dev = [
     "pandas-stubs",
 ]
 
+# Entry point dei task del job Databricks (python_wheel_task).
+[project.scripts]
+statarb-bronze = "statarb.lakehouse.jobs:bronze"
+statarb-silver = "statarb.lakehouse.jobs:silver"
+statarb-gold = "statarb.lakehouse.jobs:gold"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/statarb"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
-markers = ["network: test che richiedono internet (esclusi di default con -m 'not network')"]
+markers = [
+    "network: test che richiedono internet (esclusi di default con -m 'not network')",
+    "spark: test che avviano uno Spark locale (richiedono Java e l'extra `spark`)",
+]
 
 [tool.ruff]
 line-length = 100

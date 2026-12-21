@@ -21,8 +21,13 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Installa il pacchetto con le dipendenze di sviluppo
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev,spark]"
 
       - name: Lint (ruff)
         run: |

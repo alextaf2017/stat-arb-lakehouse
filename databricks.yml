@@ -1,0 +1,36 @@
+# Databricks Asset Bundle: tutto ciò che vive su Databricks è definito qui e nel repo.
+# Deploy:  databricks bundle deploy -t prod     Run:  databricks bundle run -t prod stat_arb_etl
+# L'host e il token arrivano dalle variabili d'ambiente DATABRICKS_HOST e DATABRICKS_TOKEN.
+bundle:
+  name: stat_arb_lakehouse
+
+include:
+  - resources/*.yml
+
+artifacts:
+  statarb_wheel:
+    type: whl
+    build: uv build --wheel
+    path: .
+
+variables:
+  catalog:
+    description: Catalogo Unity Catalog (in Databricks Free Edition è "workspace")
+    default: workspace
+  schema:
+    description: Schema che contiene volume e tabelle
+    default: stat_arb
+
+targets:
+  # Copia di sviluppo: risorse con prefisso "[dev <utente>]", schedule in pausa.
+  dev:
+    mode: development
+    default: true
+    variables:
+      schema: stat_arb_dev
+
+  # Versione "ufficiale", deployata dalla GitHub Action.
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

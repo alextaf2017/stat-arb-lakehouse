@@ -11,6 +11,7 @@ dist/
 
 # Dati scaricati: si rigenerano con scripts/download_data.py
 data/*.parquet
+dist_data/
 backtest_report.txt
 
 # Segreti (token Databricks ecc.)
