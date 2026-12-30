@@ -66,3 +66,45 @@ def demo_universe(
             sectors[t] = sec
     idx = pd.bdate_range("2015-01-01", periods=n, name="date")
     return pd.DataFrame(cols, index=idx), sectors
+
+
+def factor_universe(
+    n: int = 1200,
+    n_sectors: int = 4,
+    per_sector: int = 5,
+    n_reverting: int = 6,
+    half_life: float = 5.0,
+    idio_sd: float = 0.04,
+    seed: int = 0,
+) -> tuple[pd.DataFrame, dict[str, str], list[str]]:
+    """Universo con struttura fattoriale (mercato + settore) per la strategia sui residui.
+
+    I primi `n_reverting` titoli hanno una componente idiosincratica che torna alla media
+    (OU sul livello del log-prezzo, half-life nota); gli altri hanno rumore i.i.d.
+    Restituisce (prezzi, settori, titoli mean-reverting).
+    """
+    rng = np.random.default_rng(seed)
+    idx = pd.bdate_range("2012-01-02", periods=n, name="date")
+    mkt = rng.normal(0.0003, 0.011, n)
+    sec = rng.normal(0, 0.007, (n, n_sectors))
+    b = np.exp(-np.log(2) / half_life)
+    cols, sectors, reverting = {}, {}, []
+    k = 0
+    for j in range(n_sectors):
+        for i in range(per_sector):
+            name = f"S{j}_{i}"
+            beta_m = rng.uniform(0.7, 1.3)
+            beta_s = rng.uniform(0.6, 1.2)
+            if k < n_reverting:
+                lvl = np.zeros(n)
+                for t in range(1, n):
+                    lvl[t] = b * lvl[t - 1] + rng.normal(0, idio_sd * np.sqrt(1 - b**2))
+                idio = np.diff(lvl, prepend=0.0)
+                reverting.append(name)
+            else:
+                idio = rng.normal(0, 0.008, n)
+            r = beta_m * mkt + beta_s * sec[:, j] + idio
+            cols[name] = 50.0 * np.exp(np.cumsum(r))
+            sectors[name] = f"S{j}"
+            k += 1
+    return pd.DataFrame(cols, index=idx), sectors, reverting
