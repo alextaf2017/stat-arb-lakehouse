@@ -38,6 +38,12 @@ jobs:
         run: python scripts/download_data.py --start 2010-01-01
 
       - name: Genera il report
+        # Un thread BLAS per processo: il parallelismo è tra configurazioni, e con più
+        # thread per processo i worker si contenderebbero i core.
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
         run: python scripts/make_report.py --out docs/results
 
       - name: Commit dei risultati
