@@ -58,4 +58,6 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "NPY"]
 
 [tool.mypy]
 ignore_missing_imports = true
-warn_unused_ignores = true
+# Le versioni di pandas-stubs cambiano da Python a Python: un ignore necessario su una
+# versione può risultare inutile su un'altra, quindi non lo trattiamo come errore.
+warn_unused_ignores = false

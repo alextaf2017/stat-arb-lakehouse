@@ -24,6 +24,7 @@ from statarb.backtest import BacktestResult, run_backtest
 from statarb.cointegration import (
     TEST_COLUMNS,
     apply_selection,
+    log_prices,
     ols_hedge_ratio,
     select_pairs,
     test_all_pairs,
@@ -173,7 +174,7 @@ def run_from_screens(
     """
     params = params or StrategyParams()
     prices = prices.sort_index()
-    log_px: pd.DataFrame = np.log(prices)  # type: ignore[assignment]
+    log_px = log_prices(prices)
     dates = pd.DatetimeIndex(prices.index)
     F = params.formation_days
     windows = walk_forward_windows(dates, F, params.trading_days)

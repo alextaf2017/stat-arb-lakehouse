@@ -40,6 +40,13 @@ class PairTest:
         return asdict(self)
 
 
+def log_prices(prices: pd.DataFrame) -> pd.DataFrame:
+    """Logaritmo dei prezzi, sempre come DataFrame (anche per il type checker)."""
+    return pd.DataFrame(
+        np.log(prices.to_numpy(dtype=float)), index=prices.index, columns=prices.columns
+    )
+
+
 def ols_hedge_ratio(log_y: np.ndarray, log_x: np.ndarray) -> tuple[float, float]:
     """Regressione OLS log(y) = alpha + beta*log(x). Restituisce (alpha, beta)."""
     X = np.column_stack([np.ones_like(log_x), log_x])
@@ -128,7 +135,7 @@ def test_all_pairs(
     È la parte costosa dello screening e non dipende da nessuna soglia: per questo si può
     calcolare una volta (anche in parallelo con Spark) e riusare per molte configurazioni.
     """
-    log_p: pd.DataFrame = np.log(prices)  # type: ignore[assignment]
+    log_p = log_prices(prices)
     rows = []
     for y, x in candidate_pairs(list(prices.columns), sectors):
         pair = log_p[[y, x]].dropna()
