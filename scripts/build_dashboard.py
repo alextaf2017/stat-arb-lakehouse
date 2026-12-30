@@ -41,7 +41,8 @@ SELECT date, equity, concat('M2 baseline - ', hedge) AS serie FROM {t}.gold_stra
   CAST(n_pair_periods AS INT) AS coppie_periodo, round(time_invested, 2) AS tempo_investito
 FROM {t}.gold_grid_results ORDER BY sharpe DESC""",
         "grid_family": f"""SELECT CAST(formation_days AS INT) AS formazione,
-  coalesce(CAST(fdr_alpha AS STRING), 'nessuna') AS fdr, require_johansen AS johansen,
+  coalesce(CAST(fdr_alpha AS STRING), 'nessuna') AS fdr,
+  CASE WHEN require_johansen THEN 'sì' ELSE 'no' END AS johansen,
   round(avg(sharpe), 2) AS sharpe_medio, round(avg(sharpe_gross), 2) AS sharpe_lordo_medio,
   CAST(round(avg(n_pair_periods)) AS INT) AS coppie_periodo
 FROM {t}.gold_grid_results GROUP BY ALL ORDER BY sharpe_medio DESC""",
@@ -133,23 +134,46 @@ def chart(
     }
 
 
+# Formato delle colonne come lo salva l'editor delle dashboard: i tipi validi sono
+# string, integer, float (displayAs "number" + numberFormat), datetime, complex.
+_COLUMN_FORMATS: dict[str, dict[str, str]] = {
+    "string": {"type": "string", "displayAs": "string"},
+    "integer": {"type": "integer", "displayAs": "number", "numberFormat": "0"},
+    "float": {"type": "float", "displayAs": "number", "numberFormat": "0.000"},
+    "date": {"type": "datetime", "displayAs": "datetime", "dateTimeFormat": "DD/MM/YYYY"},
+    "datetime": {"type": "datetime", "displayAs": "datetime", "dateTimeFormat": "DD/MM/YYYY HH:mm"},
+}
+
+
+def _column(name: str, typ: str, order: int) -> dict[str, Any]:
+    return {
+        "fieldName": name,
+        "booleanValues": ["false", "true"],
+        "imageUrlTemplate": "{{ @ }}",
+        "imageTitleTemplate": "{{ @ }}",
+        "imageWidth": "",
+        "imageHeight": "",
+        "linkUrlTemplate": "{{ @ }}",
+        "linkTextTemplate": "{{ @ }}",
+        "linkTitleTemplate": "{{ @ }}",
+        "linkOpenInNewTab": True,
+        **_COLUMN_FORMATS[typ],
+        "visible": True,
+        "order": 100000 + order,
+        "title": name,
+        "allowSearch": typ == "string",
+        "alignContent": "right" if typ in ("integer", "float") else "left",
+        "allowHTML": False,
+        "highlightLinks": False,
+        "useMonospaceFont": False,
+        "preserveWhitespace": False,
+    }
+
+
 def table(
     name: str, ds: str, cols: list[tuple[str, str]], title: str, pos: dict[str, int]
 ) -> dict[str, Any]:
-    columns = [
-        {
-            "fieldName": c,
-            "type": typ,
-            "displayAs": typ,
-            "visible": True,
-            "order": i,
-            "title": c,
-            "alignContent": "right" if typ in ("integer", "float") else "left",
-            "allowSearch": typ == "string",
-            "booleanValues": ["false", "true"],
-        }
-        for i, (c, typ) in enumerate(cols)
-    ]
+    columns = [_column(c, typ, i) for i, (c, typ) in enumerate(cols)]
     return {
         "widget": {
             "name": name,
@@ -168,7 +192,9 @@ def table(
                 "widgetType": "table",
                 "encodings": {"columns": columns},
                 "invisibleColumns": [],
+                "allowHTMLByDefault": False,
                 "itemsPerPage": 25,
+                "paginationSize": "default",
                 "condensed": True,
                 "withRowNumber": False,
                 "frame": {"showTitle": True, "title": title},
