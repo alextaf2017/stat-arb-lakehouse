@@ -165,3 +165,28 @@ def test_paper_is_append_only_and_idempotent(spark, names, universe):
     # Prima della data di partenza non si registra nulla.
     late = run_paper(spark, sectors=sectors, **kw)
     assert not late["logged_today"]
+
+
+def test_bronze_appends_only_new_or_changed_rows(spark, names, landed, tmp_path):
+    """Dopo silver, un nuovo snapshot completo aggiunge solo righe nuove o cambiate."""
+    import pandas as pd
+
+    src = pd.read_parquet(f"{landed}/prices_2.parquet")
+    src = src[src["ticker"].isin(["S0_A", "S0_B", "S1_A", "S1_B", "S0_N0", "S1_N0"])]
+    src = src[(src["close"] > 0) & (pd.to_datetime(src["date"]) < pd.Timestamp("2050-01-01"))]
+    src["date"] = pd.to_datetime(src["date"])
+    last = src["date"].max()
+    changed = src.copy()
+    changed.loc[(changed["ticker"] == "S1_B") & (changed["date"] == last), "close"] *= 1.02
+    new_day = changed[changed["date"] == last].assign(date=last + pd.Timedelta(days=1))
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    _write_file(pd.concat([changed, new_day]), snap / "prices_3.parquet")
+
+    table = names.table("bronze_prices")
+    before = spark.table(table).count()
+    n = bronze.ingest(spark, str(snap), table, current_table=names.table("silver_prices"))
+    # 1 prezzo rivisto + 1 giorno nuovo per i 6 titoli
+    assert len(new_day) == 6
+    assert n == 1 + 6
+    assert spark.table(table).count() == before + n

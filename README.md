@@ -76,10 +76,21 @@ bundle run stat_arb_etl ───────────────>  bronze_p
   aggiustati cambiano retroattivamente). Le righe non valide finiscono in `silver_quarantine`
   con il motivo, invece di sparire.
 - **Gold** salva ogni run con `run_id` e `run_ts`.
-- Il workflow **Databricks (deploy + ETL)** parte ogni giorno lavorativo, a ogni push sul
-  codice o a mano, e richiede i secret `DATABRICKS_HOST` e `DATABRICKS_TOKEN`. Scarica
-  sempre la storia completa: i prezzi aggiustati per dividendi cambiano all'indietro, e
-  attaccare giorni nuovi a uno storico vecchio creerebbe salti finti.
+- Il workflow **Databricks (deploy + ETL)** richiede i secret `DATABRICKS_HOST` e
+  `DATABRICKS_TOKEN` e ha tre livelli di costo:
+  - **ogni giorno lavorativo**: job leggero `stat_arb_daily` (bronze, silver, paper trading);
+  - **a ogni push sul codice o avvio manuale**: deploy del bundle + job completo `stat_arb_etl`;
+  - **solo avvio manuale con `research` = true**: griglia di ricerca e validazione, che è
+    di gran lunga la parte più costosa.
+- Scarica sempre la storia completa: i prezzi aggiustati per dividendi cambiano
+  all'indietro, e attaccare giorni nuovi a uno storico vecchio creerebbe salti finti.
+  Bronze però accoda solo le righe **nuove o cambiate** rispetto a silver, quindi cresce
+  di poche migliaia di righe al giorno invece che di 280.000.
+- **Lezione imparata**: Free Edition ha una quota di compute. Quando la si supera, il
+  workspace blocca i nuovi run ("Triggering new runs … is currently disabled
+  temporarily") per il resto del giorno o, nei casi estremi, del mese. Nella prima
+  settimana la griglia girava a ogni push e ogni lunedì, e ha esaurito la quota. Da qui la
+  separazione in tre livelli.
 
 Esempio di query (SQL editor di Databricks):
 
@@ -178,8 +189,9 @@ alto, con parametri centrali per il resto.
   job non parte, le posizioni restano aperte com'erano.
 - Un test verifica che la decisione presa "oggi" con i soli dati fino a oggi coincida con
   quella del backtest sull'intera storia: niente look-ahead.
-- Il lunedì mattina, e a ogni push sul codice, gira anche la ricerca completa (griglia +
-  validazione).
+- Se un giorno il job non parte (quota esaurita, GitHub in ritardo), quel giorno **non
+  viene ricostruito a posteriori**: le posizioni restano quelle dell'ultima decisione
+  registrata, come succederebbe nella realtà.
 
 **Dashboard AI/BI** `Stat-Arb Lakehouse`, deployata dal bundle
 (`resources/dashboard.yml`, generata da `scripts/build_dashboard.py`). Ha tre pagine:
@@ -213,7 +225,7 @@ databricks.yml      Asset Bundle (target dev e prod)
 resources/          schema, volume, job ETL (+ paper), job di ricerca, dashboard
 dashboards/         dashboard AI/BI (JSON generato da scripts/build_dashboard.py)
 scripts/            download_data.py, export_long.py, run_backtest.py, build_dashboard.py
-tests/              54 test su dati sintetici, inclusa la pipeline su uno Spark locale
+tests/              55 test su dati sintetici, inclusa la pipeline su uno Spark locale
 ```
 
 ## Uso

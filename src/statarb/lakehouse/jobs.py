@@ -72,7 +72,12 @@ def _log(step: str, info: Mapping[str, object]) -> None:
 def bronze(argv: list[str] | None = None) -> None:
     names, args = _parse(argv)
     source = args.source_dir or names.source_dir
-    n = bronze_mod.ingest(get_spark(), source, names.table("bronze_prices"))
+    n = bronze_mod.ingest(
+        get_spark(),
+        source,
+        names.table("bronze_prices"),
+        current_table=names.table("silver_prices"),
+    )
     _log("bronze", {"source": source, "new_rows": n})
 
 

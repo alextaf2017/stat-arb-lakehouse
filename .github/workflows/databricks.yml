@@ -1,15 +1,22 @@
 name: Databricks (deploy + ETL)
 
-# Due modalità:
-#   giornaliera (lun-ven dopo la chiusura delle borse europee): prezzi aggiornati,
-#     bronze/silver/gold e registrazione della decisione di paper trading;
-#   completa (push sul codice, lunedì mattina, avvio manuale): in più la griglia di
-#     ricerca + validazione.
+# Tre livelli, per restare nella quota di compute di Databricks Free Edition (se la si
+# supera, il workspace blocca i job per il resto del giorno o, nei casi estremi, del mese):
+#   giornaliero (lun-ven, dopo la chiusura delle borse): job stat_arb_daily, cioè bronze
+#     (solo righe nuove/cambiate), silver e registrazione del paper trading;
+#   push sul codice o avvio manuale: deploy + job stat_arb_etl completo (anche gold);
+#   ricerca (griglia 144 configurazioni + validazione): SOLO avvio manuale con
+#     "research" = true, perché è di gran lunga la parte più costosa.
 #
 # Richiede i secret DATABRICKS_HOST e DATABRICKS_TOKEN (Settings -> Secrets -> Actions).
 
 on:
   workflow_dispatch:
+    inputs:
+      research:
+        description: "Esegui anche la griglia di ricerca + validazione (costosa)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -21,7 +28,6 @@ on:
       - ".github/workflows/databricks.yml"
   schedule:
     - cron: "37 17 * * 1-5" # giornaliero: 18:37 a Roma (ora solare)
-    - cron: "23 6 * * 1" # settimanale: lunedì mattina, ricerca completa
 
 concurrency:
   group: databricks-prod
@@ -32,7 +38,8 @@ env:
   DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
   CATALOG: workspace
   SCHEMA: stat_arb
-  DAILY: ${{ github.event_name == 'schedule' && github.event.schedule == '37 17 * * 1-5' }}
+  DAILY: ${{ github.event_name == 'schedule' }}
+  RESEARCH: ${{ github.event_name == 'workflow_dispatch' && inputs.research }}
 
 jobs:
   deploy-and-run:
@@ -85,9 +92,14 @@ jobs:
             databricks fs cp "$f" "dbfs:/Volumes/$CATALOG/$SCHEMA/raw/prices/$(basename "$f")"
           done
 
-      - name: Esegui il job ETL (+ paper trading)
+      - name: Job giornaliero (bronze, silver, paper trading)
+        if: env.DAILY == 'true'
+        run: databricks bundle run -t prod stat_arb_daily
+
+      - name: Job ETL completo (bronze, silver, gold, paper trading)
+        if: env.DAILY != 'true'
         run: databricks bundle run -t prod stat_arb_etl
 
-      - name: Esegui la griglia di ricerca e la validazione
-        if: env.DAILY != 'true'
+      - name: Griglia di ricerca e validazione
+        if: env.RESEARCH == 'true'
         run: databricks bundle run -t prod stat_arb_research

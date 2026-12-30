@@ -1,0 +1,48 @@
+resources:
+  jobs:
+    stat_arb_daily:
+      name: stat_arb_daily
+      description: >
+        Versione leggera per ogni giorno lavorativo: bronze (solo righe nuove o cambiate),
+        silver e registrazione del paper trading. Niente gold né ricerca, per restare
+        dentro la quota di compute di Free Edition.
+      max_concurrent_runs: 1
+
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${resources.schemas.stat_arb.name}
+
+      tasks:
+        - task_key: bronze
+          environment_key: default
+          python_wheel_task:
+            package_name: statarb
+            entry_point: statarb-bronze
+            parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
+
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          environment_key: default
+          python_wheel_task:
+            package_name: statarb
+            entry_point: statarb-silver
+            parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
+
+        - task_key: paper
+          depends_on:
+            - task_key: silver
+          environment_key: default
+          python_wheel_task:
+            package_name: statarb
+            entry_point: statarb-paper
+            parameters: ["--catalog", "{{job.parameters.catalog}}", "--schema", "{{job.parameters.schema}}"]
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
