@@ -17,7 +17,17 @@ Catalog, MLflow, Jobs), con lo screening delle coppie distribuito con Spark.
 | 3 | Screening distribuito delle coppie con Spark + griglia di 144 configurazioni tracciata con MLflow | ✅ completata |
 | 4 | Validazione: Deflated Sharpe Ratio, Probability of Backtest Overfitting (CSCV), bootstrap a blocchi | ✅ completata |
 | 5 | Paper trading giornaliero (configurazione pre-registrata) + dashboard AI/BI | ✅ completata |
-| 6 | Analisi dei risultati e conclusioni | ⏳ prossima |
+| 6 | Risultati e conclusioni, report riproducibile (`scripts/make_report.py`) | ✅ completata |
+
+## In breve
+
+**Su 64 grandi titoli europei, dal 2010 al 2026, il pairs trading basato sulla cointegrazione
+non mostra un vantaggio sfruttabile.** Delle 144 varianti provate, la mediana ha uno Sharpe
+netto di −0,11. La migliore arriva a 0,38, meno dello 0,41 che ci si aspetta dalla migliore
+di 144 strategie *senza alcun vantaggio* (Deflated Sharpe 0,45; PBO 57%). Il valore del
+progetto sta nel percorso: una pipeline completa su Databricks e una validazione che
+smaschera un risultato che una ricerca meno attenta avrebbe presentato come positivo.
+Dettagli in [Risultati e conclusioni](#risultati-e-conclusioni-milestone-6).
 
 ## Metodo
 
@@ -203,6 +213,104 @@ alto, con parametri centrali per il resto.
 3. **Validazione**: metriche (DSR, PBO, bootstrap) e scatter Sharpe in-sample vs
    out-of-sample sui 12.870 split.
 
+## Risultati e conclusioni (milestone 6)
+
+Numeri e grafici di questa sezione sono generati da `scripts/make_report.py`, che rifà
+l'intera analisi in pandas sul runner di GitHub (workflow **Report risultati**). Le tabelle
+complete sono in [`docs/results/RESULTS.md`](docs/results/RESULTS.md) e i numeri grezzi in
+[`results.json`](docs/results/results.json). Coincidono con quelli calcolati su Databricks
+con Spark: due implementazioni indipendenti dello stesso esperimento, stessi risultati.
+
+Dati: 64 titoli in 11 settori, 4.354 giorni (gennaio 2010 → dicembre 2026), 11.256 test di
+cointegrazione, 144 configurazioni.
+
+### 1. Con una selezione rigorosa la strategia quasi non opera
+
+La versione "da manuale" (formazione 1 anno, Benjamini-Hochberg al 5%, Johansen) seleziona
+**14 coppie-periodo in 16 anni** ed è investita l'**8%** del tempo. Uno Sharpe di 0,12
+(statico) o −0,18 (Kalman) su così poche operazioni non dice nulla. Il problema non è che
+"non funziona", ma che non opera abbastanza da poterlo giudicare.
+
+![Coppie selezionate per periodo](docs/results/pairs_per_period.png)
+
+Con circa 175 coppie testate per periodo, la correzione BH chiede alla migliore un p-value
+di circa 0,0003. Su un anno di dati l'Engle-Granger raramente ha questa potenza, anche per
+coppie realmente cointegrate.
+
+### 2. Allentando la selezione non emerge un vantaggio
+
+![Effetto delle scelte di selezione](docs/results/families.png)
+
+- **Anche lordo dei costi il segnale è debole.** Lo Sharpe lordo mediano delle 144
+  configurazioni è −0,04, il massimo per famiglia 0,22. I costi (5 bps per lato più 50 bps
+  annui di prestito titoli) tolgono poi da 0,05 a 0,15 di Sharpe.
+- **Formazione di un anno meglio di due, in tutte e sei le combinazioni.** Le relazioni di
+  cointegrazione tra grandi titoli sono instabili: una finestra lunga seleziona coppie che
+  *erano* legate e spesso non lo sono più.
+- **Johansen funziona da filtro di qualità.** Senza correzione FDR, con formazione di un
+  anno, aggiungere Johansen porta lo Sharpe medio da −0,14 a +0,10 e scarta circa 80
+  coppie-periodo che in media perdono.
+
+### 3. Il migliore dei 144 è compatibile con il puro caso
+
+![Distribuzione degli Sharpe](docs/results/sharpe_distribution.png)
+
+| Misura | Valore |
+|---|---|
+| Sharpe della configurazione migliore | 0,38 |
+| PSR (probabilità che lo Sharpe vero sia > 0), senza correggere per i tentativi | 0,94 |
+| Sharpe massimo atteso tra 144 strategie nulle (107 prove effettive) | 0,41 (0,39) |
+| **Deflated Sharpe Ratio** | **0,45** (0,47) |
+| **Probability of Backtest Overfitting** (CSCV, 12.870 split) | **57%** |
+| Sharpe mediano del migliore in-sample: in-sample → out-of-sample | 0,60 → −0,17 |
+| Bootstrap a blocchi, IC 95% dello Sharpe | [−0,16; 0,85] |
+| Configurazioni con Sharpe > 0 | 27% |
+
+Preso da solo, il PSR di 0,94 farebbe pensare a un risultato quasi significativo: è
+esattamente la trappola dei test multipli. Lo Sharpe migliore sta *sotto* quello che ci si
+aspetta dal migliore di 144 tentativi casuali. Più della metà delle volte, la configurazione
+che vince in-sample finisce sotto la mediana out-of-sample.
+
+![Sharpe in-sample vs out-of-sample](docs/results/pbo_is_oos.png)
+
+La pendenza negativa (−0,71) è la firma classica dell'overfitting: **più una configurazione
+brilla in-sample, peggio va fuori campione.**
+
+### 4. La configurazione live: pochi giorni fanno tutto
+
+![Equity dei backtest](docs/results/equity.png)
+
+La configurazione pre-registrata per il paper trading (la famiglia migliore *in media*, con
+parametri centrali) ha nel backtest uno Sharpe netto di 0,13 (0,25 lordo) e un CAGR dello
+0,4%. È investita l'81% del tempo, con un max drawdown del −12,4%. **I 10 giorni migliori su
+16 anni valgono il 269% del suo rendimento logaritmico totale**: senza di loro sarebbe in
+perdita. L'equity è quasi piatta fino al 2023, e gran parte del guadagno arriva da pochi
+salti nel 2024–25. È un profilo che nessuno dovrebbe scambiare per un vantaggio stabile.
+
+### Conclusione
+
+Nel 2010–2026 il pairs trading con cointegrazione sulle grandi azioni europee non mostra
+evidenza di un vantaggio sfruttabile. I risultati sono coerenti con la letteratura che
+documenta il calo dei profitti del pairs trading con la diffusione della strategia (ad
+esempio Do & Faff, *Does Simple Pairs Trading Still Work?*, Financial Analysts Journal,
+2010). Il paper trading prosegue come unico test davvero fuori campione. Ci si aspetta che
+confermi il quadro, ma è l'unico giudice che non abbiamo potuto influenzare.
+
+Quello che il progetto mostra, in ordine di importanza:
+
+1. **Metodo**: separare formazione e trading, verificare l'assenza di look-ahead con dei
+   test, registrare *ogni* tentativo e correggere per il loro numero (DSR, PBO).
+2. **Ingegneria**: una pipeline riproducibile da GitHub a Databricks (Asset Bundle, Delta,
+   Spark distribuito, MLflow, job schedulati, dashboard), con i limiti reali di un account
+   gratuito gestiti nel design.
+3. **Onestà dei risultati**: un "Sharpe 0,38 su 16 anni" sarebbe stato facile da
+   presentare. La validazione dice che non va creduto, e il README lo dice.
+
+**Possibili sviluppi**: stat arb sui residui rispetto ai fattori di settore (Avellaneda &
+Lee, 2010), che usa tutto l'universo ogni giorno invece di poche coppie; universi meno
+efficienti (mid e small cap); dati intraday. Ognuno andrebbe valutato con la stessa
+griglia e la stessa validazione.
+
 ## Struttura
 
 ```
@@ -219,12 +327,15 @@ src/statarb/
   synthetic.py      dati sintetici con proprietà note (test e demo)
   validation.py     PSR, Deflated Sharpe, PBO (CSCV), bootstrap a blocchi
   paper.py          configurazione live pre-registrata, segnale giornaliero, P&L dai segnali
+  grid.py           griglia di configurazioni (parte pura, usata da Spark e dal report)
   lakehouse/        bronze.py, silver.py, gold.py, screening.py, research.py, validate.py,
                     paper_job.py, jobs.py
 databricks.yml      Asset Bundle (target dev e prod)
 resources/          schema, volume, job ETL (+ paper), job di ricerca, dashboard
 dashboards/         dashboard AI/BI (JSON generato da scripts/build_dashboard.py)
-scripts/            download_data.py, export_long.py, run_backtest.py, build_dashboard.py
+scripts/            download_data.py, export_long.py, run_backtest.py, build_dashboard.py,
+                    make_report.py
+docs/results/       grafici, tabelle e numeri del report (generati, non modificare a mano)
 tests/              55 test su dati sintetici, inclusa la pipeline su uno Spark locale
 ```
 
@@ -237,6 +348,7 @@ pip install -e ".[data,dev,spark]"   # spark: serve anche Java per i test
 python scripts/run_backtest.py --synthetic   # demo senza internet
 python scripts/download_data.py              # prezzi reali in data/prices.parquet
 python scripts/run_backtest.py               # backtest: hedge statico vs Kalman
+pip install -e ".[report]" && python scripts/make_report.py   # report completo (~5 min)
 pytest
 ```
 
