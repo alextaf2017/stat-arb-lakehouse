@@ -18,6 +18,7 @@ Catalog, MLflow, Jobs), con lo screening delle coppie distribuito con Spark.
 | 4 | Validazione: Deflated Sharpe Ratio, Probability of Backtest Overfitting (CSCV), bootstrap a blocchi | ✅ completata |
 | 5 | Paper trading giornaliero (configurazione pre-registrata) + dashboard AI/BI | ✅ completata |
 | 6 | Risultati e conclusioni, report riproducibile (`scripts/make_report.py`) | ✅ completata |
+| 7 | Seconda strategia: stat arb sui residui (Avellaneda-Lee), 32 configurazioni, validazione su tutti i 176 tentativi | ✅ completata |
 
 ## In breve
 
@@ -28,6 +29,13 @@ di 144 strategie *senza alcun vantaggio* (Deflated Sharpe 0,45; PBO 57%). Il val
 progetto sta nel percorso: una pipeline completa su Databricks e una validazione che
 smaschera un risultato che una ricerca meno attenta avrebbe presentato come positivo.
 Dettagli in [Risultati e conclusioni](#risultati-e-conclusioni-milestone-6).
+
+La seconda strategia, **stat arb sui residui** (Avellaneda & Lee, 2010), trova un segnale
+di ritorno alla media *prima dei costi*: Sharpe lordo positivo in 30 configurazioni su 32,
+con mediana 0,24. Però scambia il portafoglio 40–70 volte l'anno, e con 5 bps per lato
+nessuna configurazione resta positiva (mediana netta −0,40). Il pareggio richiederebbe costi
+di circa 2 bps per lato, un livello da operatore istituzionale.
+Dettagli in [Seconda strategia](#seconda-strategia-stat-arb-sui-residui-milestone-7).
 
 ## Metodo
 
@@ -307,10 +315,84 @@ Quello che il progetto mostra, in ordine di importanza:
 3. **Onestà dei risultati**: un "Sharpe 0,38 su 16 anni" sarebbe stato facile da
    presentare. La validazione dice che non va creduto, e il README lo dice.
 
-**Possibili sviluppi**: stat arb sui residui rispetto ai fattori di settore (Avellaneda &
-Lee, 2010), che usa tutto l'universo ogni giorno invece di poche coppie; universi meno
-efficienti (mid e small cap); dati intraday. Ognuno andrebbe valutato con la stessa
-griglia e la stessa validazione.
+La strategia sui residui, valutata nella sezione successiva, arriva a una conclusione
+diversa e più interessante: lì un segnale c'è, ma non sopravvive ai costi.
+
+## Seconda strategia: stat arb sui residui (milestone 7)
+
+Il pairs trading lavora su poche coppie scelte una volta per semestre. La strategia di
+Avellaneda & Lee (*Statistical arbitrage in the U.S. equities market*, Quantitative
+Finance, 2010) usa invece **tutto l'universo, ogni giorno** (`statarb/residual.py`):
+
+1. **fattori comuni**:
+   - **PCA**: i primi *k* "eigenportfolio" della matrice di correlazione su 252 giorni;
+   - **settore**: mercato equipesato più la media degli *altri* titoli dello stesso settore;
+2. regressione dei rendimenti di ogni titolo sui fattori (finestra di 60 o 120 giorni);
+3. il **residuo cumulato** è modellato come un Ornstein-Uhlenbeck, da cui si ricavano la
+   velocità di ritorno κ e lo **s-score** (distanza dalla media in deviazioni standard di
+   equilibrio, centrata cross-section);
+4. long se s < −entrata, short se s > +entrata, chiusura quando |s| torna sotto 0,5.
+   Facoltativamente si tradano solo titoli con ritorno alla media abbastanza veloce
+   (κ > 252/30);
+5. ogni posizione è **coperta dai fattori**: long 1 € del titolo, short β € di ciascun
+   fattore. Il portafoglio è neutrale rispetto a mercato e settori, con esposizione lorda 1.
+
+Stesso motore di backtest e stessi costi del pairs trading (5 bps per lato, 50 bps annui di
+prestito titoli, esecuzione a *t+1*). I test sono su dati sintetici a struttura fattoriale:
+la strategia guadagna quando le componenti idiosincratiche tornano alla media e non guadagna
+sul solo rumore. Altri test controllano l'assenza di look-ahead e la neutralità al mercato.
+
+**Griglia** (`statarb/residual_grid.py`): fattori PCA1 / PCA3 / PCA5 / settore × finestra
+60 / 120 × entrata 1,25 / 1,75 × filtro su κ sì / no = **32 configurazioni**.
+
+### Risultati
+
+![Le 32 configurazioni, lordo vs netto](docs/results/residual_configs.png)
+
+| | Valore |
+|---|---|
+| Configurazioni con Sharpe **lordo** > 0 | **30 su 32** |
+| Sharpe lordo mediano / massimo | 0,24 / 0,43 |
+| Configurazioni con Sharpe **netto** > 0 | **0 su 32** |
+| Sharpe netto mediano / migliore | −0,40 / −0,10 |
+| Turnover annuo mediano | 55× (da 38× a 73×) |
+| Fattori migliori (Sharpe lordo medio) | settore 0,38 · PCA5 0,17 · PCA3 0,16 · PCA1 0,12 |
+
+![Equity della configurazione centrale, lorda e netta](docs/results/residual_equity.png)
+
+Configurazione centrale (PCA3, finestra 60, entrata 1,25, filtro su κ, cioè i parametri
+più vicini all'articolo originale): Sharpe lordo **0,34**, netto **−0,49**, volatilità del
+4,3% annuo, turnover 68× l'anno, circa 8.600 operazioni in 16 anni.
+
+- **Qui un segnale c'è.** A differenza del pairs trading, il ritorno alla media dei residui
+  rende qualcosa prima dei costi, in modo coerente in quasi tutte le varianti. I fattori di
+  settore funzionano meglio delle componenti principali. Il guadagno lordo cresce con
+  regolarità dal 2011 al 2025, con una caduta marcata nel 2026.
+- **Ma i costi lo cancellano.** Con circa 68 rotazioni del portafoglio l'anno, 5 bps per lato
+  costano circa il 3,4% annuo, più del doppio del rendimento lordo (circa 1,5%). Il pareggio
+  si avrebbe con costi intorno a **1,8 bps per lato**, accessibili solo a chi esegue in modo
+  istituzionale (commissioni minime, spread stretti, esecuzione ottimizzata).
+- **Il filtro su κ non cambia quasi nulla.** Con finestre di 60–120 giorni la stima di κ è
+  quasi sempre sopra la soglia: è la distorsione nota dell'AR(1) su campioni corti.
+- **Nessun Deflated Sharpe positivo.** Anche il migliore (Sharpe netto −0,10) è negativo. Contando
+  **tutti i 176 tentativi del progetto** (144 + 32), il migliore in assoluto resta la
+  configurazione di pairs trading con Sharpe 0,37. Il massimo atteso per caso sale però a
+  0,55, e il Deflated Sharpe scende a **0,22**. Più tentativi si fanno, più la soglia da
+  battere si alza.
+
+### Conclusione complessiva
+
+| | Segnale lordo | Dopo i costi | Verdetto |
+|---|---|---|---|
+| Pairs trading con cointegrazione | Debole e incoerente (mediana −0,04) | Mediana −0,11, migliore compatibile con il caso | **Nessun vantaggio** |
+| Stat arb sui residui | Positivo in 30 configurazioni su 32 (mediana 0,24) | Tutte negative (mediana −0,40) | **Vantaggio lordo, mangiato dai costi** |
+
+Sulle grandi azioni europee del 2010–2026 nessuna delle due strategie è sfruttabile per un
+investitore con costi realistici. La seconda però mostra che il ritorno alla media dei
+residui esiste. Il collo di bottiglia è l'esecuzione, non la statistica: con costi
+istituzionali, o con regole che riducano il turnover (bande di non-intervento, segnali più
+lenti, ribilanciamento meno frequente), varrebbe la pena riprovare. Andrebbero però contate
+come nuovi tentativi, con la stessa validazione.
 
 ## Struttura
 
@@ -329,6 +411,8 @@ src/statarb/
   validation.py     PSR, Deflated Sharpe, PBO (CSCV), bootstrap a blocchi
   paper.py          configurazione live pre-registrata, segnale giornaliero, P&L dai segnali
   grid.py           griglia di configurazioni (parte pura, usata da Spark e dal report)
+  residual.py       stat arb sui residui (Avellaneda-Lee): fattori PCA/settore, s-score
+  residual_grid.py  griglia della strategia sui residui
   lakehouse/        bronze.py, silver.py, gold.py, screening.py, research.py, validate.py,
                     paper_job.py, jobs.py
 databricks.yml      Asset Bundle (target dev e prod)
@@ -337,7 +421,7 @@ dashboards/         dashboard AI/BI (JSON generato da scripts/build_dashboard.py
 scripts/            download_data.py, export_long.py, run_backtest.py, build_dashboard.py,
                     make_report.py
 docs/results/       grafici, tabelle e numeri del report (generati, non modificare a mano)
-tests/              55 test su dati sintetici, inclusa la pipeline su uno Spark locale
+tests/              63 test su dati sintetici, inclusa la pipeline su uno Spark locale
 ```
 
 ## Uso
