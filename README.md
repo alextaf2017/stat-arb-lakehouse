@@ -243,10 +243,11 @@ coppie realmente cointegrate.
 
 - **Anche lordo dei costi il segnale è debole.** Lo Sharpe lordo mediano delle 144
   configurazioni è −0,04, il massimo per famiglia 0,22. I costi (5 bps per lato più 50 bps
-  annui di prestito titoli) tolgono poi da 0,05 a 0,15 di Sharpe.
-- **Formazione di un anno meglio di due, in tutte e sei le combinazioni.** Le relazioni di
-  cointegrazione tra grandi titoli sono instabili: una finestra lunga seleziona coppie che
-  *erano* legate e spesso non lo sono più.
+  annui di prestito titoli) tolgono poi da 0,04 a 0,14 di Sharpe.
+- **Formazione di un anno meglio di due in cinque combinazioni su sei** (l'eccezione è senza
+  FDR e senza Johansen: −0,14 contro −0,10). Le relazioni di cointegrazione tra grandi
+  titoli sono instabili: una finestra lunga seleziona coppie che *erano* legate e spesso non
+  lo sono più.
 - **Johansen funziona da filtro di qualità.** Senza correzione FDR, con formazione di un
   anno, aggiungere Johansen porta lo Sharpe medio da −0,14 a +0,10 e scarta circa 80
   coppie-periodo che in media perdono.
