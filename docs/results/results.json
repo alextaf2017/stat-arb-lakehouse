@@ -1,0 +1,121 @@
+{
+  "generated": "2026-12-30",
+  "data": {
+    "first_date": "2010-01-04",
+    "last_date": "2026-12-30",
+    "n_tickers": 64,
+    "n_days": 4354
+  },
+  "grid": {
+    "n_configs": 144,
+    "median_sharpe": -0.10855353319521471,
+    "median_sharpe_gross": -0.04003769093299803,
+    "share_sharpe_gt_0": 0.2708333333333333,
+    "best": {
+      "config_id": "formation_days=252-fdr_alpha=None-require_johansen=True-entry_z=2.5-hedge=kalman-capital=selected",
+      "sharpe": 0.3779186532885051
+    },
+    "n_tests": 11256
+  },
+  "validation": {
+    "n_configs": 144,
+    "n_effective_trials": 106.93953117736481,
+    "best_config": "formation_days=252-fdr_alpha=None-require_johansen=True-entry_z=2.5-hedge=kalman-capital=selected",
+    "best_sharpe_annual": 0.3779186532885051,
+    "best_psr_zero": 0.9400394684974768,
+    "expected_max_sharpe_annual_N": 0.40953169621895613,
+    "dsr_N": 0.44824953298784853,
+    "expected_max_sharpe_annual_Neff": 0.39377277208525957,
+    "dsr_Neff": 0.4739920818980866,
+    "best_skew": 1.8488496346802645,
+    "best_kurtosis": 37.06615771461614,
+    "pbo": 0.5698523698523699,
+    "pbo_n_splits": 12870,
+    "pbo_degradation_slope": -0.7080923966010982,
+    "pbo_prob_oos_loss": 0.7091686091686091,
+    "pbo_median_is_sharpe": 0.6000927538775946,
+    "pbo_median_oos_sharpe": -0.16692512692517095,
+    "boot_ci_low": -0.15801153889802225,
+    "boot_ci_high": 0.8533119472973917,
+    "boot_p_value": 0.07,
+    "share_configs_psr_gt_95": 0.0,
+    "share_configs_sharpe_gt_0": 0.2708333333333333
+  },
+  "bootstrap": {
+    "sharpe_annual": 0.3779186532885051,
+    "ci_low": -0.15801153889802225,
+    "ci_high": 0.8533119472973917,
+    "p_value": 0.07,
+    "block_length": 20,
+    "n_boot": 2000
+  },
+  "references": {
+    "M2 baseline, statico": {
+      "CAGR": 0.0007182624093866607,
+      "Volatilità": 0.006309420452248682,
+      "Sharpe": 0.11694202696640525,
+      "Sortino": 0.20982130276375505,
+      "Max Drawdown": -0.025922991189536893,
+      "Calmar": 0.027707543629323445,
+      "Giorni": 4102.0,
+      "Turnover annuo": 0.28259385665529013,
+      "Tempo investito": 0.083373963920039,
+      "Esposizione lorda media": 0.011823500731350562,
+      "Sharpe lordo": 0.1451012385936695,
+      "Coppie-periodo": 14,
+      "Periodi con coppie": 8,
+      "Periodi": 33
+    },
+    "M2 baseline, Kalman": {
+      "CAGR": -0.0012708172525532913,
+      "Volatilità": 0.006810009522145936,
+      "Sharpe": -0.18332976224243908,
+      "Sortino": -0.278283052965828,
+      "Max Drawdown": -0.040592497096898494,
+      "Calmar": -0.031306703047110376,
+      "Giorni": 4102.0,
+      "Turnover annuo": 0.3288929085499054,
+      "Tempo investito": 0.10823988298391028,
+      "Esposizione lorda media": 0.014310092637737687,
+      "Sharpe lordo": -0.15280765731111387,
+      "Coppie-periodo": 14,
+      "Periodi con coppie": 8,
+      "Periodi": 33
+    },
+    "Config. live (pre-registrata)": {
+      "CAGR": 0.004178300412134073,
+      "Volatilità": 0.03878747829538596,
+      "Sharpe": 0.12684930788681187,
+      "Sortino": 0.19383425524989417,
+      "Max Drawdown": -0.12396306290639869,
+      "Calmar": 0.03370601140509895,
+      "Giorni": 4102.0,
+      "Turnover annuo": 7.663676255485129,
+      "Tempo investito": 0.8074110190151146,
+      "Esposizione lorda media": 0.31900244170478204,
+      "Sharpe lordo": 0.24698926788484285,
+      "Coppie-periodo": 169,
+      "Periodi con coppie": 33,
+      "Periodi": 33
+    }
+  },
+  "live_top10_days_share_of_log_return": 2.68701772482713,
+  "live_params": {
+    "formation_days": 252,
+    "trading_days": 126,
+    "fdr_alpha": null,
+    "require_johansen": true,
+    "min_half_life": 2.0,
+    "max_half_life": 60.0,
+    "max_pairs": 10,
+    "capital": "selected",
+    "entry_z": 2.0,
+    "exit_z": 0.5,
+    "stop_z": 4.0,
+    "kalman_q_beta": 1e-06,
+    "cost_bps": 5.0,
+    "borrow_bps_annual": 50.0,
+    "execution_lag": 1,
+    "hedge": "static"
+  }
+}
