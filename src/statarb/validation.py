@@ -18,8 +18,9 @@ Convenzione: dove non indicato, gli Sharpe sono PER PERIODO (giornalieri), non a
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from itertools import combinations
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -241,3 +242,65 @@ def block_bootstrap_sharpe(
         block_length=block_length,
         n_boot=n_boot,
     )
+
+
+def validate_grid(returns: pd.DataFrame, n_blocks: int = 16) -> dict[str, Any]:
+    """Tutte le misure di validazione su una matrice date x configurazioni."""
+    ann = np.sqrt(252)
+    n_cfg = int((returns.std() > 0).sum())
+    n_eff = effective_trials(returns)
+    dsr_all = deflated_sharpe(returns)
+    dsr_eff = deflated_sharpe(returns, n_trials=n_eff)
+    pbo = pbo_cscv(returns, n_blocks=n_blocks)
+    boot = block_bootstrap_sharpe(returns[dsr_all.best].to_numpy())
+
+    per_cfg = []
+    for cid in returns.columns:
+        x = returns[cid].to_numpy()
+        sr = sharpe_per_period(x)
+        per_cfg.append(
+            {
+                "config_id": cid,
+                "sharpe_annual": sr * ann,
+                "psr_zero": probabilistic_sharpe(
+                    sr, len(x), float(stats.skew(x)), float(stats.kurtosis(x, fisher=False))
+                )
+                if np.isfinite(sr)
+                else np.nan,
+            }
+        )
+    configs = pd.DataFrame(per_cfg)
+
+    metrics = {
+        "n_configs": n_cfg,
+        "n_effective_trials": n_eff,
+        "best_config": dsr_all.best,
+        "best_sharpe_annual": dsr_all.sr_annual,
+        "best_psr_zero": dsr_all.psr_zero,
+        "expected_max_sharpe_annual_N": dsr_all.sr_expected_max_annual,
+        "dsr_N": dsr_all.dsr,
+        "expected_max_sharpe_annual_Neff": dsr_eff.sr_expected_max_annual,
+        "dsr_Neff": dsr_eff.dsr,
+        "best_skew": dsr_all.skew,
+        "best_kurtosis": dsr_all.kurtosis,
+        "pbo": pbo.pbo,
+        "pbo_n_splits": pbo.n_splits,
+        "pbo_degradation_slope": pbo.degradation_slope,
+        "pbo_prob_oos_loss": pbo.prob_oos_loss,
+        "pbo_median_is_sharpe": float(np.nanmedian(pbo.is_sharpe)),
+        "pbo_median_oos_sharpe": float(np.nanmedian(pbo.oos_sharpe)),
+        "boot_ci_low": boot.ci_low,
+        "boot_ci_high": boot.ci_high,
+        "boot_p_value": boot.p_value,
+        "share_configs_psr_gt_95": float((configs["psr_zero"] > 0.95).mean()),
+        "share_configs_sharpe_gt_0": float((configs["sharpe_annual"] > 0).mean()),
+    }
+    splits = pd.DataFrame(
+        {
+            "split": np.arange(pbo.n_splits),
+            "logit": pbo.logits,
+            "is_sharpe": pbo.is_sharpe,
+            "oos_sharpe": pbo.oos_sharpe,
+        }
+    )
+    return {"metrics": metrics, "configs": configs, "splits": splits, "bootstrap": asdict(boot)}

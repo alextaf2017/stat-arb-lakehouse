@@ -1,0 +1,54 @@
+name: Report risultati
+
+# Rifà tutta l'analisi (screening, griglia di 144 configurazioni, validazione) sul runner
+# di GitHub, senza Databricks, e fa il commit di grafici e numeri in docs/results/.
+# Si lancia a mano (Actions -> "Report risultati" -> Run workflow) o quando cambia lo script.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/make_report.py"
+      - ".github/workflows/report.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: report
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installa il pacchetto
+        run: pip install -e ".[data,report]"
+
+      - name: Scarica i prezzi
+        run: python scripts/download_data.py --start 2010-01-01
+
+      - name: Genera il report
+        run: python scripts/make_report.py --out docs/results
+
+      - name: Commit dei risultati
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add docs/results
+          if git diff --cached --quiet; then
+            echo "Nessun cambiamento nei risultati"
+          else
+            git commit -m "Report: risultati aggiornati al $(date -u +%Y-%m-%d)"
+            git pull --rebase
+            git push
+          fi

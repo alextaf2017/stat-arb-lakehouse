@@ -19,6 +19,8 @@ dependencies = [
 [project.optional-dependencies]
 # Download dei prezzi: separato, perché su Databricks i dati arrivano già nel Volume.
 data = ["yfinance>=0.2.50"]
+# Grafici del report (scripts/make_report.py).
+report = ["matplotlib>=3.8"]
 # Spark locale per i test del lakehouse (su Databricks PySpark è già nel runtime).
 spark = ["pyspark>=3.5,<4.1"]
 dev = [
